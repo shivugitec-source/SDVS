@@ -5,6 +5,7 @@ import unittest
 import uuid
 from unittest.mock import patch
 
+from fastapi import HTTPException
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
@@ -464,7 +465,7 @@ class PostgresOtpLockingTests(unittest.TestCase):
         from unittest.mock import patch
 
         suffix = uuid.uuid4().hex
-        pdf_bytes = b"%PDF-1.4\\n% allocation lock fixture\\n%%EOF\\n"
+        pdf_bytes = b"%PDF-1.4\n% allocation lock fixture\n%%EOF\n"
         with self.SessionLocal() as db:
             institution = Institution(
                 name="SDVS PDF allocation lock test",
@@ -1123,7 +1124,7 @@ class PostgresOtpLockingTests(unittest.TestCase):
         from threading import Event
         import time
 
-        pdf_bytes = b"%PDF-1.4\\n% SDVS PostgreSQL private retrieval lock fixture\\n%%EOF\\n"
+        pdf_bytes = b"%PDF-1.4\n% SDVS PostgreSQL private retrieval lock fixture\n%%EOF\n"
         suffix = uuid.uuid4().hex
         with self.SessionLocal() as db:
             institution = Institution(

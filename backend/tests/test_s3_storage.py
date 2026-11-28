@@ -57,7 +57,7 @@ class S3StorageAdapterTests(unittest.TestCase):
 
     def test_s3_write_read_digest_and_corruption_detection(self):
         key = f"ci/{uuid.uuid4().hex}.pdf"
-        original = b"%PDF-1.4\\n% SDVS rclone S3 storage integration fixture\\n%%EOF\\n"
+        original = b"%PDF-1.4\n% SDVS rclone S3 storage integration fixture\n%%EOF\n"
         expected_digest = hashlib.sha256(original).hexdigest()
         try:
             storage.put_object(key, original)
