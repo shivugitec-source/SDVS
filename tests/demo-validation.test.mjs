@@ -267,6 +267,23 @@ test("admin portal preserves master-admin gating, server authorization, and safe
   assert.ok(backendMain.includes('def admin_set_user_active(user_id:str,active:bool,db:Session=Depends(get_db),user:User=Depends(require_roles("SUPER_ADMIN"))):'));
 });
 
+test("Master Admin assignment console uses bounded server pagination and privacy-safe search", () => {
+  assert.match(backendMain, /limit: int = Query\(25, ge=1, le=100\)/);
+  assert.match(backendMain, /offset: int = Query\(0, ge=0, le=100000\)/);
+  assert.match(backendMain, /search: str \| None = Query\(None, max_length=80\)/);
+  assert.match(backendMain, /UserProfile\.full_name\.ilike\(pattern\)/);
+  assert.match(backendMain, /"has_more": offset \+ len\(items\) < total/);
+  assert.ok(adminHtml.includes("assignmentSearch"));
+  assert.ok(adminHtml.includes("assignmentPageSize"));
+  assert.ok(adminHtml.includes("assignmentPrev"));
+  assert.ok(adminHtml.includes("assignmentNext"));
+  assert.ok(adminHtml.includes("new URLSearchParams"));
+  assert.ok(adminHtml.includes("params.set('search',term)"));
+  assert.ok(adminHtml.includes("call('/admin/scripts?'+params.toString())"));
+  assert.ok(adminHtml.includes("Array.isArray(page.items)"));
+  assert.ok(adminHtml.includes("page.total"));
+});
+
 test("embedded fictional sample PDF decodes to the expected anonymous one-page script", () => {
   const match = html.match(/const DEMO_PDF_B64="([A-Za-z0-9+/=]+)"/);
   assert.ok(match, "Embedded demo PDF payload is missing.");
@@ -519,10 +536,10 @@ test("backend keeps password login disabled and evaluator routes role-protected"
 });
 
 
-test("Master Admin assignment console uses the scoped script, allocation, and revocation APIs", () => {
+test("Master Admin assignment console uses the paginated script, allocation, and revocation APIs", () => {
   assert.match(adminHtml, /data-tab="assignments"/);
-  assert.match(adminHtml, /async function loadAssignments\(\)/);
-  assert.ok(adminHtml.includes("call('/admin/scripts')"));
+  assert.match(adminHtml, /async function loadAssignments\(resetPage=false\)/);
+  assert.ok(adminHtml.includes("call('/admin/scripts?'+params.toString())"));
   assert.ok(adminHtml.includes("call('/admin/users')"));
   assert.ok(adminHtml.includes("call('/allocations'"));
   assert.ok(adminHtml.includes("call('/allocations/'+encodeURIComponent(allocationId)+'/revoke'"));
@@ -530,6 +547,8 @@ test("Master Admin assignment console uses the scoped script, allocation, and re
   assert.match(adminHtml, /data-revoke-allocation/);
   assert.match(adminHtml, /esc\(script\.anonymous_code\)/);
   assert.match(adminHtml, /esc\(allocation\.evaluator_name/);
+  assert.ok(adminHtml.includes("assignmentPrev"));
+  assert.ok(adminHtml.includes("assignmentNext"));
 });
 
 test("admin script listing is super-admin-only, institution-scoped, and excludes candidate identity", () => {
