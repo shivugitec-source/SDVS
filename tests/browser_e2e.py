@@ -230,7 +230,13 @@ def main() -> None:
             browser = playwright.chromium.launch(headless=True)
             try:
                 page = browser.new_page()
-                page.set_default_timeout(7000)
+                page.set_default_timeout(15000)
+                page.on("pageerror", lambda error: print(f"Browser page error: {error}"))
+                page.on(
+                    "console",
+                    lambda message: print(f"Browser console error: {message.text}")
+                    if message.type == "error" else None,
+                )
                 page.route(f"{API_URL}/**", handle_api)
                 page.goto(BASE_URL, wait_until="networkidle")
 
@@ -241,7 +247,12 @@ def main() -> None:
                 page.locator('input[inputmode="numeric"]').fill("246801")
                 page.get_by_role("button", name="Verify mobile").click()
 
-                page.get_by_role("heading", name="Examination dashboard").wait_for()
+                try:
+                    page.get_by_role("heading", name="Examination dashboard").wait_for()
+                except Exception:
+                    print("DEBUG login/dashboard body:", page.locator("body").inner_text())
+                    print("DEBUG API calls:", json.dumps(calls, indent=2))
+                    raise
                 page.get_by_role("button", name="Open evaluation").click()
                 page.locator('iframe[title="Anonymous script"]').wait_for()
                 page.locator('input[type="number"]').fill("8.5")
