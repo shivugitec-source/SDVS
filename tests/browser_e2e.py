@@ -19,7 +19,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE_URL = "http://127.0.0.1:4173"
-API_URL = "http://localhost:8000"
+API_URL = "http://127.0.0.1:8000"
 SCRIPT_ID = "synthetic-script-id"
 TOKEN = "synthetic-evaluator-token"
 PDF_BYTES = b"%PDF-1.4\n% synthetic browser fixture\n%%EOF\n"
