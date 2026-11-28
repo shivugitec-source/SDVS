@@ -2002,6 +2002,31 @@ class AdminAuthorizationTests(unittest.TestCase):
             )
             self.assertEqual(question_response.status_code, 200, question_response.text)
 
+            exact_limit_question = self.client.post(
+                f"/subjects/{created_subject_id}/questions",
+                json={"question_number": "Q2", "max_marks": 90},
+                headers=headers,
+            )
+            self.assertEqual(exact_limit_question.status_code, 200, exact_limit_question.text)
+
+            over_limit_question = self.client.post(
+                f"/subjects/{created_subject_id}/questions",
+                json={"question_number": "Q3", "max_marks": 0.01},
+                headers=headers,
+            )
+            self.assertEqual(over_limit_question.status_code, 422, over_limit_question.text)
+            self.assertEqual(
+                over_limit_question.json()["detail"],
+                "Total question maximum marks cannot exceed the subject maximum marks.",
+            )
+
+            duplicate_question = self.client.post(
+                f"/subjects/{created_subject_id}/questions",
+                json={"question_number": "Q1", "max_marks": 1},
+                headers=headers,
+            )
+            self.assertEqual(duplicate_question.status_code, 409, duplicate_question.text)
+
             exam_page = self.client.get(
                 "/examinations",
                 params={"search": suffix, "limit": 1, "offset": 0},
@@ -2024,7 +2049,7 @@ class AdminAuthorizationTests(unittest.TestCase):
             subject_payload = subject_page.json()
             self.assertEqual(subject_payload["total"], 1)
             self.assertEqual(subject_payload["items"][0]["id"], created_subject_id)
-            self.assertEqual(subject_payload["items"][0]["question_count"], 1)
+            self.assertEqual(subject_payload["items"][0]["question_count"], 2)
 
             outside_subjects = self.client.get(
                 f"/examinations/{outside_exam_id}/subjects",
