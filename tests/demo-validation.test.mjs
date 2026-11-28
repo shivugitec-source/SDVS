@@ -566,7 +566,7 @@ const renderBlueprint = await readFile(new URL("../render.yaml", import.meta.url
 
 test("deployment guide reflects the implemented PostgreSQL migration and role model", () => {
   assert.match(deploymentGuide, /does \*\*not\*\* currently have a verified hosted FastAPI deployment/i);
-  for (const revision of ["0001_initial", "0002_immutability", "0003_runtime_identity_guards"]) {
+  for (const revision of ["0001_initial", "0002_immutability", "0003_runtime_identity_guards", "0004_active_alloc_unique"]) {
     assert.ok(deploymentGuide.includes(revision), `Deployment guide must document migration ${revision}.`);
   }
   assert.match(deploymentGuide, /sdvs_migrator/);
