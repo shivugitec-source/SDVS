@@ -212,7 +212,8 @@ def main() -> None:
                 try:
                     page = browser.new_page()
                     page.set_default_timeout(15000)
-                    page.on("pageerror", lambda error: print(f"Master Admin browser error: {error}"))
+                    page_errors: list[str] = []
+                    page.on("pageerror", lambda error: page_errors.append(str(error)))
                     api_paths: list[str] = []
 
                     def record_request(request) -> None:
@@ -232,6 +233,7 @@ def main() -> None:
                     page.on("request", record_request)
                     page.on("response", record_response)
                     page.goto(BASE_URL, wait_until="networkidle")
+                    assert not page_errors, f"Master Admin JavaScript errors during initial load: {page_errors}"
 
                     page.locator("#api").fill(API_URL)
                     page.locator("#saveApi").click()
@@ -374,11 +376,62 @@ def main() -> None:
                     assert any(path.startswith(f"/subjects/{subject_id}/questions") for path in api_paths)
                     assert "/scripts/upload" in api_paths
 
+                    # Create a synthetic evaluator through the actual Master Admin UI,
+                    # then exercise evaluator search, assignment, and revocation controls.
+                    page.locator('button[data-tab="add"]').click()
+                    page.locator("#newName").fill("Synthetic Browser Evaluator")
+                    page.locator("#newEmail").fill("synthetic-browser-evaluator@example.test")
+                    page.locator("#newPhone").fill("+15555550124")
+                    with page.expect_response(
+                        lambda response: response.url == API_URL + "/admin/users"
+                        and response.request.method == "POST"
+                    ) as evaluator_create:
+                        page.locator("#createUser").click()
+                    assert evaluator_create.value.status == 200
+                    evaluator_id = evaluator_create.value.json()["id"]
+
+                    page.locator('button[data-tab="assignments"]').click()
+                    page.locator("#assignmentsTab").wait_for(state="visible")
+                    page.locator("#assignmentList").get_by_text(upload_result["anonymous_code"]).wait_for()
+                    page.locator("#assignmentEvaluatorSearch").fill("Synthetic Browser Evaluator")
+                    with page.expect_response(
+                        lambda response: response.url.startswith(API_URL + "/admin/users?")
+                        and "role=EVALUATOR" in response.url
+                        and response.request.method == "GET"
+                    ) as evaluator_search:
+                        page.locator("#searchAssignmentEvaluators").click()
+                    assert evaluator_search.value.status == 200
+                    assert "1 active evaluator" in page.locator("#assignmentEvaluatorInfo").inner_text()
+
+                    script_id = upload_result["script_id"]
+                    page.locator("#evaluator-" + script_id).select_option(evaluator_id)
+                    with page.expect_response(
+                        lambda response: response.url == API_URL + "/allocations"
+                        and response.request.method == "POST"
+                    ) as assignment_response:
+                        page.locator('[data-assign-script="' + script_id + '"]').click()
+                    assert assignment_response.value.status == 200
+                    revoke_button = page.locator("[data-revoke-allocation]")
+                    revoke_button.wait_for()
+                    allocation_id = revoke_button.get_attribute("data-revoke-allocation")
+                    assert allocation_id
+                    page.once("dialog", lambda dialog: dialog.accept())
+                    with page.expect_response(
+                        lambda response: response.url == API_URL + "/allocations/" + allocation_id + "/revoke"
+                        and response.request.method == "POST"
+                    ) as revoke_response:
+                        revoke_button.click()
+                    assert revoke_response.value.status == 200
+                    page.locator("#assignmentList").get_by_text("Unassigned").wait_for()
+                    assert not page_errors, f"Master Admin JavaScript errors: {page_errors}"
+                    assert "/allocations" in api_paths
+                    assert "/allocations/" + allocation_id + "/revoke" in api_paths
+
                     print(
                         "PostgreSQL Master Admin browser workflow passed: two-channel OTP, "
-                        "examination/subject/question setup, real multipart PDF upload, "
-                        "separate identity mapping, S3 object retrieval and SHA-256 verification, "
-                        "and identity-free API responses."
+                        "examination/subject/question setup, multipart PDF upload, separate identity mapping, "
+                        "S3 SHA-256 verification, evaluator creation/search, assignment, revocation, "
+                        "identity-free responses, and zero browser JavaScript errors."
                     )
                 finally:
                     browser.close()
