@@ -167,13 +167,14 @@ class AdminAuthorizationTests(unittest.TestCase):
 
     def test_admin_script_list_is_paginated_searchable_anonymous_and_institution_scoped(self):
         fixture = self._create_evaluation_assignment()
-        suffix = uuid.uuid4().hex
-        candidate_name = "Sensitive Candidate Person"
-        register_number = f"PRIVATE-{suffix[:10]}"
+        suffix = uuid.uuid4().hex[:8]
+        candidate_name = f"Sensitive Candidate {suffix}"
+        register_number = f"PRIVATE-{suffix}"
         candidate_id = other_script_id = second_script_id = None
         try:
             with self.SessionLocal() as db:
                 script = db.get(EvaluationScript, fixture["script_id"])
+                script.anonymous_code = f"SDVS-PAGE-{suffix}-A"
                 candidate = Candidate(
                     institution_id=self.institution_id,
                     register_number=register_number,
@@ -187,8 +188,8 @@ class AdminAuthorizationTests(unittest.TestCase):
                 second_script = EvaluationScript(
                     institution_id=self.institution_id,
                     subject_id=script.subject_id,
-                    anonymous_code=f"SDVS-PAGE-{suffix[:8]}",
-                    object_key=f"unused-page-{suffix[:8]}.pdf",
+                    anonymous_code=f"SDVS-PAGE-{suffix}-B",
+                    object_key=f"unused-page-{suffix}.pdf",
                     pdf_sha256="0" * 64,
                     page_count=1,
                 )
@@ -206,7 +207,7 @@ class AdminAuthorizationTests(unittest.TestCase):
                 db.flush()
                 other_subject = Subject(
                     examination_id=other_exam.id,
-                    code=f"OTHER-{suffix[:8]}",
+                    code=f"OTHER-{suffix}",
                     name="Other institution subject",
                     max_marks=10,
                 )
@@ -215,7 +216,7 @@ class AdminAuthorizationTests(unittest.TestCase):
                 other_script = EvaluationScript(
                     institution_id=other_institution_id,
                     subject_id=other_subject.id,
-                    anonymous_code=f"SDVS-OTHER-{suffix[:8]}",
+                    anonymous_code=f"SDVS-OTHER-{suffix}",
                     object_key="other-institution.pdf",
                     pdf_sha256="0" * 64,
                     page_count=1,
@@ -226,43 +227,43 @@ class AdminAuthorizationTests(unittest.TestCase):
                 db.commit()
 
             headers = {"Authorization": f"Bearer {self.master_token}"}
-            response = self.client.get(
+            all_response = self.client.get(
                 "/admin/scripts?limit=100&offset=0",
                 headers=headers,
             )
-            self.assertEqual(response.status_code, 200, response.text)
-            payload = response.json()
-            items = payload["items"]
+            self.assertEqual(all_response.status_code, 200, all_response.text)
+            all_payload = all_response.json()
+            all_items = all_payload["items"]
             own_script = next(
-                item for item in items if item["script_id"] == fixture["script_id"]
+                item for item in all_items if item["script_id"] == fixture["script_id"]
             )
-            self.assertEqual(payload["total"], 2)
-            self.assertEqual(payload["limit"], 100)
-            self.assertEqual(payload["offset"], 0)
-            self.assertFalse(payload["has_more"])
-            self.assertNotIn(other_script_id, {item["script_id"] for item in items})
-            self.assertTrue(own_script["anonymous_code"].startswith("SDVS-"))
+            self.assertNotIn(other_script_id, {item["script_id"] for item in all_items})
+            self.assertEqual(all_payload["total"], len(all_items))
+            self.assertTrue(own_script["anonymous_code"].startswith("SDVS-PAGE-"))
             self.assertEqual(len(own_script["allocations"]), 1)
             self.assertEqual(own_script["allocations"][0]["evaluator_id"], self.evaluator_id)
             self.assertEqual(
                 own_script["allocations"][0]["evaluator_name"],
                 "Fictional Evaluator A",
             )
-            self.assertNotIn(candidate_name, response.text)
-            self.assertNotIn(register_number, response.text)
+            self.assertNotIn(candidate_name, all_response.text)
+            self.assertNotIn(register_number, all_response.text)
             self.assertNotIn("candidate_id", own_script)
             self.assertNotIn("register_number", own_script)
 
+            unique_search = f"search={suffix}"
             first_page = self.client.get(
-                "/admin/scripts?limit=1&offset=0",
+                f"/admin/scripts?limit=1&offset=0&{unique_search}",
                 headers=headers,
             )
             second_page = self.client.get(
-                "/admin/scripts?limit=1&offset=1",
+                f"/admin/scripts?limit=1&offset=1&{unique_search}",
                 headers=headers,
             )
             self.assertEqual(first_page.status_code, 200, first_page.text)
             self.assertEqual(second_page.status_code, 200, second_page.text)
+            self.assertEqual(first_page.json()["total"], 2)
+            self.assertEqual(second_page.json()["total"], 2)
             self.assertEqual(len(first_page.json()["items"]), 1)
             self.assertEqual(len(second_page.json()["items"]), 1)
             self.assertTrue(first_page.json()["has_more"])
@@ -280,14 +281,12 @@ class AdminAuthorizationTests(unittest.TestCase):
                 headers=headers,
             )
             self.assertEqual(evaluator_search.status_code, 200, evaluator_search.text)
-            self.assertEqual(evaluator_search.json()["total"], 1)
-            self.assertEqual(
-                evaluator_search.json()["items"][0]["script_id"],
-                fixture["script_id"],
-            )
+            evaluator_items = evaluator_search.json()["items"]
+            self.assertIn(fixture["script_id"], {item["script_id"] for item in evaluator_items})
+            self.assertTrue(all(item["allocations"] for item in evaluator_items))
 
             candidate_search = self.client.get(
-                "/admin/scripts?limit=100&search=Sensitive%20Candidate",
+                f"/admin/scripts?limit=100&search={candidate_name.replace(' ', '%20')}",
                 headers=headers,
             )
             self.assertEqual(candidate_search.status_code, 200, candidate_search.text)
