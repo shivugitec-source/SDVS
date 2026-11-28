@@ -647,6 +647,19 @@ test("Master Admin examination setup uses institution-scoped examination and sub
   assert.match(backendMain, /require_roles\("SUPER_ADMIN", "EXAM_CONTROLLER"\)/);
 });
 
+test("question creation serializes updates and enforces the subject maximum marks", () => {
+  const start = backendMain.indexOf('@app.post("/subjects/{subject_id}/questions")');
+  assert.ok(start >= 0, "Question creation route is missing.");
+  const end = backendMain.indexOf('@app.get("/subjects/{subject_id}/questions")', start);
+  const route = backendMain.slice(start, end);
+  assert.match(route, /with_for_update\(\)/);
+  assert.match(route, /func\.sum\(Question\.max_marks\)/);
+  assert.match(route, /Question\.question_number == question_number/);
+  assert.match(route, /Question number already exists for this subject/);
+  assert.match(route, /Total question maximum marks cannot exceed the subject maximum marks/);
+  assert.match(route, /require_roles\("SUPER_ADMIN", "EXAM_CONTROLLER", "CHIEF_EXAMINER"\)/);
+});
+
 test("Master Admin PDF intake uses multipart FormData and requires a redaction acknowledgement", () => {
   assert.match(adminHtml, /opts\.body instanceof FormData/);
   assert.match(adminHtml, /form\.append\('candidate_name'/);
