@@ -669,16 +669,74 @@ def verify_otp(body: OTPVerifyIn, db: Session = Depends(get_db)):
     return {"verified":True,"both_channels_verified":False,"next_channel":"phone" if channel=="email" else "email"}
 
 @app.get("/admin/users")
-def admin_users(db:Session=Depends(get_db),user:User=Depends(require_roles("SUPER_ADMIN"))):
-    rows=db.scalars(select(User).where(User.institution_id==user.institution_id)).all()
-    result=[]
-    for item in rows:
-        profile=db.scalar(select(UserProfile).where(UserProfile.user_id==item.id))
-        result.append({"id":item.id,"name":profile.full_name if profile else item.username,
-          "email":profile.email if profile else None,"phone":profile.phone if profile else None,
-          "email_verified":profile.email_verified if profile else False,
-          "phone_verified":profile.phone_verified if profile else False,"role":item.role.value,"active":item.active})
-    return result
+def admin_users(
+    limit: int = Query(25, ge=1, le=100),
+    offset: int = Query(0, ge=0, le=100000),
+    search: str | None = Query(None, max_length=80),
+    role: str | None = Query(None),
+    active: bool | None = Query(None),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles("SUPER_ADMIN")),
+):
+    """Return a bounded, institution-scoped page of administrator-visible accounts."""
+    filtered = (
+        select(User.id)
+        .outerjoin(UserProfile, UserProfile.user_id == User.id)
+        .where(User.institution_id == user.institution_id)
+    )
+    if role is not None:
+        try:
+            role_filter = Role(role)
+        except ValueError:
+            raise HTTPException(422, "Invalid role filter.")
+        filtered = filtered.where(User.role == role_filter)
+    if active is not None:
+        filtered = filtered.where(User.active.is_(active))
+
+    term = (search or "").strip()
+    if term:
+        pattern = f"%{term}%"
+        filtered = filtered.where(
+            or_(
+                User.username.ilike(pattern),
+                UserProfile.full_name.ilike(pattern),
+                UserProfile.email.ilike(pattern),
+                UserProfile.phone.ilike(pattern),
+            )
+        )
+
+    total = db.scalar(select(func.count()).select_from(filtered.subquery())) or 0
+    user_ids = db.scalars(
+        filtered.order_by(User.username, User.id).offset(offset).limit(limit)
+    ).all()
+    rows = []
+    if user_ids:
+        rows = db.execute(
+            select(User, UserProfile)
+            .outerjoin(UserProfile, UserProfile.user_id == User.id)
+            .where(User.institution_id == user.institution_id, User.id.in_(user_ids))
+            .order_by(User.username, User.id)
+        ).all()
+
+    items = []
+    for account, profile in rows:
+        items.append({
+            "id": account.id,
+            "name": profile.full_name if profile else account.username,
+            "email": profile.email if profile else None,
+            "phone": profile.phone if profile else None,
+            "email_verified": profile.email_verified if profile else False,
+            "phone_verified": profile.phone_verified if profile else False,
+            "role": account.role.value,
+            "active": account.active,
+        })
+    return {
+        "items": items,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "has_more": offset + len(items) < total,
+    }
 
 @app.post("/admin/users")
 def admin_create_user(body:AdminUserCreateIn,db:Session=Depends(get_db),user:User=Depends(require_roles("SUPER_ADMIN"))):
