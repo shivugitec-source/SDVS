@@ -478,7 +478,7 @@ def main() -> None:
                     assert "/evaluator/scripts" in api_paths
                     assert all(path.startswith("/evaluator/") or path.startswith("/auth/") or path == "/evaluations" or path.startswith("/evaluations/") for path in api_paths)
 
-                    with SessionLocal() as db:
+                    with FixtureSessionLocal() as db:
                         actions = {
                             event.action
                             for event in db.query(AuditEvent).all()
