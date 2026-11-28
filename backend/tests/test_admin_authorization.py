@@ -165,12 +165,12 @@ class AdminAuthorizationTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 403)
 
-    def test_admin_script_list_is_anonymous_institution_scoped_and_super_admin_only(self):
+    def test_admin_script_list_is_paginated_searchable_anonymous_and_institution_scoped(self):
         fixture = self._create_evaluation_assignment()
         suffix = uuid.uuid4().hex
         candidate_name = "Sensitive Candidate Person"
         register_number = f"PRIVATE-{suffix[:10]}"
-        candidate_id = other_script_id = None
+        candidate_id = other_script_id = second_script_id = None
         try:
             with self.SessionLocal() as db:
                 script = db.get(EvaluationScript, fixture["script_id"])
@@ -183,6 +183,18 @@ class AdminAuthorizationTests(unittest.TestCase):
                 db.flush()
                 candidate_id = candidate.id
                 db.add(IdentityMapping(candidate_id=candidate.id, script_id=script.id))
+
+                second_script = EvaluationScript(
+                    institution_id=self.institution_id,
+                    subject_id=script.subject_id,
+                    anonymous_code=f"SDVS-PAGE-{suffix[:8]}",
+                    object_key=f"unused-page-{suffix[:8]}.pdf",
+                    pdf_sha256="0" * 64,
+                    page_count=1,
+                )
+                db.add(second_script)
+                db.flush()
+                second_script_id = second_script.id
 
                 other_institution_id = db.get(User, self.other_master_id).institution_id
                 other_exam = Examination(
@@ -213,16 +225,22 @@ class AdminAuthorizationTests(unittest.TestCase):
                 other_script_id = other_script.id
                 db.commit()
 
+            headers = {"Authorization": f"Bearer {self.master_token}"}
             response = self.client.get(
-                "/admin/scripts",
-                headers={"Authorization": f"Bearer {self.master_token}"},
+                "/admin/scripts?limit=100&offset=0",
+                headers=headers,
             )
             self.assertEqual(response.status_code, 200, response.text)
             payload = response.json()
+            items = payload["items"]
             own_script = next(
-                item for item in payload if item["script_id"] == fixture["script_id"]
+                item for item in items if item["script_id"] == fixture["script_id"]
             )
-            self.assertNotIn(other_script_id, {item["script_id"] for item in payload})
+            self.assertEqual(payload["total"], 2)
+            self.assertEqual(payload["limit"], 100)
+            self.assertEqual(payload["offset"], 0)
+            self.assertFalse(payload["has_more"])
+            self.assertNotIn(other_script_id, {item["script_id"] for item in items})
             self.assertTrue(own_script["anonymous_code"].startswith("SDVS-"))
             self.assertEqual(len(own_script["allocations"]), 1)
             self.assertEqual(own_script["allocations"][0]["evaluator_id"], self.evaluator_id)
@@ -235,6 +253,52 @@ class AdminAuthorizationTests(unittest.TestCase):
             self.assertNotIn("candidate_id", own_script)
             self.assertNotIn("register_number", own_script)
 
+            first_page = self.client.get(
+                "/admin/scripts?limit=1&offset=0",
+                headers=headers,
+            )
+            second_page = self.client.get(
+                "/admin/scripts?limit=1&offset=1",
+                headers=headers,
+            )
+            self.assertEqual(first_page.status_code, 200, first_page.text)
+            self.assertEqual(second_page.status_code, 200, second_page.text)
+            self.assertEqual(len(first_page.json()["items"]), 1)
+            self.assertEqual(len(second_page.json()["items"]), 1)
+            self.assertTrue(first_page.json()["has_more"])
+            self.assertFalse(second_page.json()["has_more"])
+            self.assertEqual(
+                {
+                    first_page.json()["items"][0]["script_id"],
+                    second_page.json()["items"][0]["script_id"],
+                },
+                {fixture["script_id"], second_script_id},
+            )
+
+            evaluator_search = self.client.get(
+                "/admin/scripts?limit=100&search=Fictional%20Evaluator%20A",
+                headers=headers,
+            )
+            self.assertEqual(evaluator_search.status_code, 200, evaluator_search.text)
+            self.assertEqual(evaluator_search.json()["total"], 1)
+            self.assertEqual(
+                evaluator_search.json()["items"][0]["script_id"],
+                fixture["script_id"],
+            )
+
+            candidate_search = self.client.get(
+                "/admin/scripts?limit=100&search=Sensitive%20Candidate",
+                headers=headers,
+            )
+            self.assertEqual(candidate_search.status_code, 200, candidate_search.text)
+            self.assertEqual(candidate_search.json()["total"], 0)
+
+            invalid_limit = self.client.get(
+                "/admin/scripts?limit=101",
+                headers=headers,
+            )
+            self.assertEqual(invalid_limit.status_code, 422)
+
             for token in (self.evaluator_token, self.exam_controller_token):
                 denied = self.client.get(
                     "/admin/scripts",
@@ -244,6 +308,8 @@ class AdminAuthorizationTests(unittest.TestCase):
         finally:
             with self.SessionLocal() as db:
                 script_ids = [fixture["script_id"]]
+                if second_script_id:
+                    script_ids.append(second_script_id)
                 if other_script_id:
                     script_ids.append(other_script_id)
                 subject_ids = {
