@@ -519,6 +519,30 @@ test("backend keeps password login disabled and evaluator routes role-protected"
 });
 
 
+test("Master Admin assignment console uses the scoped script, allocation, and revocation APIs", () => {
+  assert.match(adminHtml, /data-tab="assignments"/);
+  assert.match(adminHtml, /async function loadAssignments\(\)/);
+  assert.ok(adminHtml.includes("call('/admin/scripts')"));
+  assert.ok(adminHtml.includes("call('/admin/users')"));
+  assert.ok(adminHtml.includes("call('/allocations'"));
+  assert.ok(adminHtml.includes("call('/allocations/'+encodeURIComponent(allocationId)+'/revoke'"));
+  assert.match(adminHtml, /data-assign-script/);
+  assert.match(adminHtml, /data-revoke-allocation/);
+  assert.match(adminHtml, /esc\(script\.anonymous_code\)/);
+  assert.match(adminHtml, /esc\(allocation\.evaluator_name/);
+});
+
+test("admin script listing is super-admin-only, institution-scoped, and excludes candidate identity", () => {
+  const start = backendMain.indexOf('@app.get("/admin/scripts")');
+  assert.ok(start >= 0, "Admin script listing route is missing.");
+  const end = backendMain.indexOf('@app.post("/examinations")', start);
+  const route = backendMain.slice(start, end);
+  assert.match(route, /require_roles\("SUPER_ADMIN"\)/);
+  assert.match(route, /EvaluationScript\.institution_id == user\.institution_id/);
+  assert.match(route, /Allocation\.active\.is_\(True\)/);
+  assert.doesNotMatch(route, /IdentityMapping|register_number|Candidate\(/);
+});
+
 test("admin API status messages render untrusted response text without HTML interpretation", () => {
   const helper = adminHtml.match(/function message\(el,text,error=false\)\{[^}]*\}/)?.[0];
   assert.ok(helper, "Admin status message helper is missing.");
@@ -542,7 +566,7 @@ const renderBlueprint = await readFile(new URL("../render.yaml", import.meta.url
 
 test("deployment guide reflects the implemented PostgreSQL migration and role model", () => {
   assert.match(deploymentGuide, /does \*\*not\*\* currently have a verified hosted FastAPI deployment/i);
-  for (const revision of ["0001_initial", "0002_immutability", "0003_runtime_identity_guards"]) {
+  for (const revision of ["0001_initial", "0002_immutability", "0003_runtime_identity_guards", "0004_active_alloc_unique"]) {
     assert.ok(deploymentGuide.includes(revision), `Deployment guide must document migration ${revision}.`);
   }
   assert.match(deploymentGuide, /sdvs_migrator/);

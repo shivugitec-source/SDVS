@@ -18,6 +18,19 @@ Do not create paid or external cloud resources, deploy the API, or use real stud
 
 The static Pages prototype is not connected to institutional records. Do not enter real candidate details or upload real answer scripts to it.
 
+
+- **Master Admin allocation console:** after SUPER_ADMIN two-channel OTP sign-in, `docs/admin.html` can list institution-scoped anonymous scripts, assign active evaluators, and revoke active assignments. It does not expose candidate identity mappings and does not replace the evaluator workspace.
+
+### Master Admin allocation console
+
+The static Master Admin client uses the configured HTTPS API base URL and a SUPER_ADMIN Bearer session. Its Assignments tab reads `GET /admin/scripts`, creates assignments through `POST /allocations`, and revokes them through `POST /allocations/{allocation_id}/revoke`.
+
+The script-list response is institution-scoped and contains anonymous script codes, subject names, page counts, statuses, and active evaluator names only. Candidate names, register numbers, and identity mappings are not returned by this route. The API enforces the SUPER_ADMIN role; the browser UI is not an authorization boundary.
+
+Assignment creation is idempotent for an existing active pair. PostgreSQL migration `0004_active_alloc_unique` enforces one active allocation per script/evaluator pair. Revocation is audited, institution-scoped, and serialized with in-flight evaluator operations. The console manages existing uploaded scripts; examination creation, subject/question setup, and script upload remain separate API/operator workflows.
+
+This page is still a static client. It requires a separately approved, reachable HTTPS API and configured OTP delivery. A Pages deployment does not deploy the API or make the connected workflow operational.
+
 ## Preconditions before an approved deployment
 
 A deployment operator must have an approved hosting plan, a dedicated PostgreSQL database, private object storage, HTTPS, backup/restore procedures, and approved SMTP/SMS delivery. Keep all passwords, API tokens, OTP secrets, and connection strings outside Git.

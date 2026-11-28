@@ -165,6 +165,129 @@ class AdminAuthorizationTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 403)
 
+    def test_admin_script_list_is_anonymous_institution_scoped_and_super_admin_only(self):
+        fixture = self._create_evaluation_assignment()
+        suffix = uuid.uuid4().hex
+        candidate_name = "Sensitive Candidate Person"
+        register_number = f"PRIVATE-{suffix[:10]}"
+        candidate_id = other_script_id = None
+        try:
+            with self.SessionLocal() as db:
+                script = db.get(EvaluationScript, fixture["script_id"])
+                candidate = Candidate(
+                    institution_id=self.institution_id,
+                    register_number=register_number,
+                    full_name=candidate_name,
+                )
+                db.add(candidate)
+                db.flush()
+                candidate_id = candidate.id
+                db.add(IdentityMapping(candidate_id=candidate.id, script_id=script.id))
+
+                other_institution_id = db.get(User, self.other_master_id).institution_id
+                other_exam = Examination(
+                    institution_id=other_institution_id,
+                    name=f"Other institution {suffix}",
+                    academic_year="2026-27",
+                )
+                db.add(other_exam)
+                db.flush()
+                other_subject = Subject(
+                    examination_id=other_exam.id,
+                    code=f"OTHER-{suffix[:8]}",
+                    name="Other institution subject",
+                    max_marks=10,
+                )
+                db.add(other_subject)
+                db.flush()
+                other_script = EvaluationScript(
+                    institution_id=other_institution_id,
+                    subject_id=other_subject.id,
+                    anonymous_code=f"SDVS-OTHER-{suffix[:8]}",
+                    object_key="other-institution.pdf",
+                    pdf_sha256="0" * 64,
+                    page_count=1,
+                )
+                db.add(other_script)
+                db.flush()
+                other_script_id = other_script.id
+                db.commit()
+
+            response = self.client.get(
+                "/admin/scripts",
+                headers={"Authorization": f"Bearer {self.master_token}"},
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+            payload = response.json()
+            own_script = next(
+                item for item in payload if item["script_id"] == fixture["script_id"]
+            )
+            self.assertNotIn(other_script_id, {item["script_id"] for item in payload})
+            self.assertTrue(own_script["anonymous_code"].startswith("SDVS-"))
+            self.assertEqual(len(own_script["allocations"]), 1)
+            self.assertEqual(own_script["allocations"][0]["evaluator_id"], self.evaluator_id)
+            self.assertEqual(
+                own_script["allocations"][0]["evaluator_name"],
+                "Fictional Evaluator A",
+            )
+            self.assertNotIn(candidate_name, response.text)
+            self.assertNotIn(register_number, response.text)
+            self.assertNotIn("candidate_id", own_script)
+            self.assertNotIn("register_number", own_script)
+
+            for token in (self.evaluator_token, self.exam_controller_token):
+                denied = self.client.get(
+                    "/admin/scripts",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+                self.assertEqual(denied.status_code, 403)
+        finally:
+            with self.SessionLocal() as db:
+                script_ids = [fixture["script_id"]]
+                if other_script_id:
+                    script_ids.append(other_script_id)
+                subject_ids = {
+                    db.get(EvaluationScript, script_id).subject_id
+                    for script_id in script_ids
+                    if db.get(EvaluationScript, script_id) is not None
+                }
+                exam_ids = {
+                    db.get(Subject, subject_id).examination_id
+                    for subject_id in subject_ids
+                    if db.get(Subject, subject_id) is not None
+                }
+                db.query(IdentityMapping).filter(
+                    IdentityMapping.script_id.in_(script_ids)
+                ).delete(synchronize_session=False)
+                if candidate_id:
+                    db.query(Candidate).filter_by(id=candidate_id).delete(
+                        synchronize_session=False
+                    )
+                db.query(QuestionMark).filter_by(
+                    evaluation_id=fixture["evaluation_id"]
+                ).delete(synchronize_session=False)
+                db.query(Evaluation).filter_by(
+                    id=fixture["evaluation_id"]
+                ).delete(synchronize_session=False)
+                db.query(Allocation).filter(
+                    Allocation.script_id.in_(script_ids)
+                ).delete(synchronize_session=False)
+                db.query(EvaluationScript).filter(
+                    EvaluationScript.id.in_(script_ids)
+                ).delete(synchronize_session=False)
+                if subject_ids:
+                    db.query(Question).filter(
+                        Question.subject_id.in_(subject_ids)
+                    ).delete(synchronize_session=False)
+                    db.query(Subject).filter(
+                        Subject.id.in_(subject_ids)
+                    ).delete(synchronize_session=False)
+                if exam_ids:
+                    db.query(Examination).filter(
+                        Examination.id.in_(exam_ids)
+                    ).delete(synchronize_session=False)
+                db.commit()
+
     def test_evaluator_creation_creates_otp_ready_profile_for_exam_controller(self):
         suffix = str(uuid.uuid4().int % 100000000).zfill(8)
         email = f"evaluator-{suffix}@example.test"
