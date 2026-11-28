@@ -158,6 +158,7 @@ For hosted PDF storage:
 
 - Set `REQUIRE_R2=true`.
 - Configure the R2 endpoint, access key, secret key, and bucket name.
+- Set `R2_REGION=auto` for Cloudflare R2; use the provider's signing region for other S3-compatible endpoints.
 - Scope the R2 token to the one private bucket with only the required object read/write access.
 - Keep public bucket access disabled.
 - Do not rely on an ephemeral container filesystem for answer scripts.

@@ -93,36 +93,33 @@ jobs:
           assert get_object(key) == b"sdvs-ci-roundtrip"
           print("Local storage adapter round-trip passed.")
           PY
-      - name: Start isolated MinIO S3-compatible service
+      - name: Start isolated S3Mock S3-compatible service
         run: |
-          docker run --detach --name sdvs-minio --publish 9000:9000 \
-            --env MINIO_ROOT_USER=sdvs-ci \
-            --env MINIO_ROOT_PASSWORD=sdvs-ci-secret-0123456789 \
-            --env MINIO_REGION_NAME=auto \
-            minio/minio:RELEASE.2025-02-07T23-21-09Z server /data
+          docker run --detach --name sdvs-s3mock --publish 9090:9090 --memory=512m adobe/s3mock:5.2.3
           for attempt in $(seq 1 60); do
-            if curl --fail --silent http://127.0.0.1:9000/minio/health/ready >/dev/null; then
-              echo "MinIO is ready."
+            if curl --fail --silent http://127.0.0.1:9090/favicon.ico >/dev/null; then
+              echo "S3Mock is ready."
               exit 0
             fi
             sleep 1
           done
-          docker logs sdvs-minio
+          docker logs sdvs-s3mock
           exit 1
-      - name: Exercise S3-compatible storage adapter against MinIO
+      - name: Exercise S3-compatible storage adapter against S3Mock
         working-directory: backend
         env:
           JWT_SECRET: ci-only-secret-not-for-production
           OTP_SECRET: ci-only-otp-secret
-          R2_ENDPOINT_URL: http://127.0.0.1:9000
+          R2_ENDPOINT_URL: http://127.0.0.1:9090
           R2_ACCESS_KEY_ID: sdvs-ci
           R2_SECRET_ACCESS_KEY: sdvs-ci-secret-0123456789
           R2_BUCKET_NAME: sdvs-ci-private
+          R2_REGION: us-east-1
           REQUIRE_R2: "true"
         run: python -m unittest discover -s tests -p 'test_s3_storage.py' -v
-      - name: Stop isolated MinIO service
+      - name: Stop isolated S3Mock service
         if: always()
-        run: docker rm --force sdvs-minio || true
+        run: docker rm --force sdvs-s3mock || true
       - name: Provision restricted PostgreSQL roles
         working-directory: backend
         env:

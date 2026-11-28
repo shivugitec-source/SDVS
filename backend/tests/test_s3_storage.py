@@ -51,17 +51,13 @@ class S3StorageAdapterTests(unittest.TestCase):
         if not hasattr(cls, "client") or not getattr(cls, "bucket", None):
             return
         try:
-            paginator = cls.client.get_paginator("list_objects_v2")
-            for page in paginator.paginate(Bucket=cls.bucket):
-                for item in page.get("Contents", []):
-                    cls.client.delete_object(Bucket=cls.bucket, Key=item["Key"])
             cls.client.delete_bucket(Bucket=cls.bucket)
         except ClientError:
             pass
 
     def test_s3_write_read_digest_and_corruption_detection(self):
         key = f"ci/{uuid.uuid4().hex}.pdf"
-        original = b"%PDF-1.4\\n% SDVS MinIO storage integration fixture\\n%%EOF\\n"
+        original = b"%PDF-1.4\\n% SDVS S3Mock storage integration fixture\\n%%EOF\\n"
         expected_digest = hashlib.sha256(original).hexdigest()
         try:
             storage.put_object(key, original)
