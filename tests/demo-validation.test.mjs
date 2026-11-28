@@ -536,10 +536,10 @@ test("backend keeps password login disabled and evaluator routes role-protected"
 });
 
 
-test("Master Admin assignment console uses the scoped script, allocation, and revocation APIs", () => {
+test("Master Admin assignment console uses the paginated script, allocation, and revocation APIs", () => {
   assert.match(adminHtml, /data-tab="assignments"/);
-  assert.match(adminHtml, /async function loadAssignments\(\)/);
-  assert.ok(adminHtml.includes("call('/admin/scripts')"));
+  assert.match(adminHtml, /async function loadAssignments\(resetPage=false\)/);
+  assert.ok(adminHtml.includes("call('/admin/scripts?'+params.toString())"));
   assert.ok(adminHtml.includes("call('/admin/users')"));
   assert.ok(adminHtml.includes("call('/allocations'"));
   assert.ok(adminHtml.includes("call('/allocations/'+encodeURIComponent(allocationId)+'/revoke'"));
@@ -547,6 +547,8 @@ test("Master Admin assignment console uses the scoped script, allocation, and re
   assert.match(adminHtml, /data-revoke-allocation/);
   assert.match(adminHtml, /esc\(script\.anonymous_code\)/);
   assert.match(adminHtml, /esc\(allocation\.evaluator_name/);
+  assert.ok(adminHtml.includes("assignmentPrev"));
+  assert.ok(adminHtml.includes("assignmentNext"));
 });
 
 test("admin script listing is super-admin-only, institution-scoped, and excludes candidate identity", () => {
