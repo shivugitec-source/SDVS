@@ -10,13 +10,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: \${{ github.workflow }}-\${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   validate-browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -30,15 +30,47 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Install pinned browser-test dependency
-        run: python -m pip install --disable-pip-version-check -r requirements-browser.txt
+      - name: Install pinned browser and backend test dependencies
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements-browser.txt
+          python -m pip install --disable-pip-version-check -r backend/requirements-test.txt
       - name: Install Chromium and system dependencies
         run: python -m playwright install --with-deps chromium
       - name: Install locked React evaluator dependencies
         working-directory: frontend
         run: npm ci --no-audit --no-fund
-      - name: Build React evaluator
+      - name: Build React evaluator for isolated API
         working-directory: frontend
+        env:
+          VITE_API_URL: http://127.0.0.1:8000
         run: npm run build
-      - name: Exercise evaluator workflow in Chromium
+      - name: Exercise evaluator UI contract with mocked API
         run: python tests/browser_e2e.py
+      - name: Start isolated rclone S3-compatible service
+        run: |
+          mkdir -p "$RUNNER_TEMP/sdvs-browser-s3-data"
+          docker run --detach --name sdvs-browser-s3 --publish 9000:9000 \
+            --volume "$RUNNER_TEMP/sdvs-browser-s3-data:/data" \
+            rclone/rclone:1.76.0 --config /dev/null serve s3 \
+            --addr :9000 \
+            --auth-key sdvs-ci,sdvs-ci-secret-0123456789 \
+            --vfs-cache-mode off /data
+          for attempt in $(seq 1 60); do
+            status=$(curl --silent --output /dev/null --write-out "%{http_code}" \
+              --user "sdvs-ci:sdvs-ci-secret-0123456789" http://127.0.0.1:9000/ || true)
+            if [ "$status" != "000" ]; then
+              echo "rclone S3 server is ready (HTTP $status)."
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs sdvs-browser-s3
+          exit 1
+      - name: Exercise connected React, FastAPI, SQLite, and S3 workflow
+        run: python tests/browser_api_e2e.py
+      - name: Collect connected S3 diagnostics on failure
+        if: failure()
+        run: docker logs sdvs-browser-s3 || true
+      - name: Stop isolated rclone S3 service
+        if: always()
+        run: docker rm --force sdvs-browser-s3 || true
