@@ -1,6 +1,9 @@
+import asyncio
+import hashlib
 import os
 import unittest
 import uuid
+from unittest.mock import patch
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
@@ -1095,6 +1098,218 @@ class PostgresOtpLockingTests(unittest.TestCase):
                 db.query(AuditEvent).filter_by(actor_id=controller_id).delete(
                     synchronize_session=False
                 )
+                db.query(Allocation).filter_by(id=allocation_id).delete(
+                    synchronize_session=False
+                )
+                db.query(EvaluationScript).filter_by(id=script_id).delete(
+                    synchronize_session=False
+                )
+                db.query(Subject).filter_by(id=subject_id).delete(
+                    synchronize_session=False
+                )
+                db.query(Examination).filter_by(id=examination_id).delete(
+                    synchronize_session=False
+                )
+                db.query(User).filter(
+                    User.id.in_([evaluator_id, controller_id])
+                ).delete(synchronize_session=False)
+                db.query(Institution).filter_by(id=institution_id).delete(
+                    synchronize_session=False
+                )
+                db.commit()
+
+    def test_allocation_revocation_waits_for_inflight_pdf_retrieval_and_stream(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        import time
+
+        pdf_bytes = b"%PDF-1.4\\n% SDVS PostgreSQL private retrieval lock fixture\\n%%EOF\\n"
+        suffix = uuid.uuid4().hex
+        with self.SessionLocal() as db:
+            institution = Institution(
+                name="SDVS PDF retrieval revocation test",
+                code=f"PDFREV-{suffix[:20]}",
+            )
+            db.add(institution)
+            db.flush()
+            evaluator = User(
+                institution_id=institution.id,
+                username=f"pdf-revoke-evaluator-{suffix}",
+                password_hash="not-a-real-password",
+                role=Role.EVALUATOR,
+            )
+            controller = User(
+                institution_id=institution.id,
+                username=f"pdf-revoke-controller-{suffix}",
+                password_hash="not-a-real-password",
+                role=Role.EXAM_CONTROLLER,
+            )
+            examination = Examination(
+                institution_id=institution.id,
+                name="PDF retrieval revocation test",
+                academic_year="2026-27",
+            )
+            db.add_all([evaluator, controller, examination])
+            db.flush()
+            subject = Subject(
+                examination_id=examination.id,
+                code=f"PDFREV-{suffix[:8]}",
+                name="PDF retrieval revocation subject",
+                max_marks=10,
+            )
+            db.add(subject)
+            db.flush()
+            script = EvaluationScript(
+                institution_id=institution.id,
+                subject_id=subject.id,
+                anonymous_code=f"SDVS-PDFREV-{suffix[:12]}",
+                object_key=f"unused-pdf-revoke-{suffix}.pdf",
+                pdf_sha256=hashlib.sha256(pdf_bytes).hexdigest(),
+                page_count=1,
+            )
+            db.add(script)
+            db.flush()
+            allocation = Allocation(
+                script_id=script.id,
+                evaluator_id=evaluator.id,
+                active=True,
+            )
+            db.add(allocation)
+            db.commit()
+            institution_id = institution.id
+            evaluator_id = evaluator.id
+            controller_id = controller.id
+            examination_id = examination.id
+            subject_id = subject.id
+            script_id = script.id
+            allocation_id = allocation.id
+
+        object_read_started = Event()
+        allow_object_read = Event()
+        retrieval_returned = Event()
+        allow_retrieval_commit = Event()
+        revocation_started = Event()
+
+        def slow_object_read(key):
+            self.assertTrue(key.endswith(".pdf"))
+            object_read_started.set()
+            if not allow_object_read.wait(timeout=10):
+                raise TimeoutError("Test did not release the synthetic object read.")
+            return pdf_bytes
+
+        async def consume_response(response):
+            chunks = []
+            async for chunk in response.body_iterator:
+                chunks.append(chunk)
+            return b"".join(chunks)
+
+        def retrieve_pdf_in_first_transaction():
+            with self.SessionLocal() as db:
+                evaluator = db.get(User, evaluator_id)
+                with patch("app.main.get_object", side_effect=slow_object_read) as object_reader:
+                    response = assigned_pdf(script_id, db, evaluator)
+                    body = asyncio.run(consume_response(response))
+                    self.assertEqual(object_reader.call_count, 1)
+                retrieval_returned.set()
+                if not allow_retrieval_commit.wait(timeout=10):
+                    raise TimeoutError("Test did not release the PDF retrieval transaction.")
+                db.commit()
+                return response, body
+
+        def revoke_in_second_transaction():
+            with self.SessionLocal() as db:
+                db.execute(text("SET application_name = 'sdvs_pdf_revoke_second'"))
+                db.execute(text("SET LOCAL lock_timeout = '10s'"))
+                actor = db.get(User, controller_id)
+                revocation_started.set()
+                try:
+                    return revoke_allocation(allocation_id, db, actor)
+                finally:
+                    db.execute(text("RESET application_name"))
+                    db.commit()
+
+        try:
+            with ThreadPoolExecutor(max_workers=2, thread_name_prefix="sdvs-pdf-revocation") as pool:
+                retrieval_future = pool.submit(retrieve_pdf_in_first_transaction)
+                self.assertTrue(
+                    object_read_started.wait(timeout=5),
+                    "The evaluator did not reach the private object read.",
+                )
+                revocation_future = pool.submit(revoke_in_second_transaction)
+                try:
+                    self.assertTrue(
+                        revocation_started.wait(timeout=5),
+                        "The revocation transaction did not start.",
+                    )
+                    deadline = time.monotonic() + 5
+                    waiting_on_allocation = False
+                    while time.monotonic() < deadline and not revocation_future.done():
+                        with self.SessionLocal() as observer:
+                            waiters = observer.scalar(
+                                text(
+                                    "SELECT count(*) FROM pg_stat_activity "
+                                    "WHERE application_name = 'sdvs_pdf_revoke_second' "
+                                    "AND wait_event_type = 'Lock'"
+                                )
+                            )
+                        if waiters:
+                            waiting_on_allocation = True
+                            break
+                        time.sleep(0.02)
+
+                    self.assertTrue(
+                        waiting_on_allocation,
+                        "Revocation did not wait for the allocation lock held during PDF retrieval.",
+                    )
+                    self.assertFalse(
+                        revocation_future.done(),
+                        "Revocation completed while the private object read was still in progress.",
+                    )
+
+                    allow_object_read.set()
+                    self.assertTrue(
+                        retrieval_returned.wait(timeout=5),
+                        "The evaluator PDF retrieval did not finish after the object read was released.",
+                    )
+                    self.assertFalse(
+                        revocation_future.done(),
+                        "Revocation completed before the evaluator response transaction committed.",
+                    )
+                    allow_retrieval_commit.set()
+
+                    response, body = retrieval_future.result(timeout=10)
+                    self.assertEqual(response.media_type, "application/pdf")
+                    self.assertEqual(response.headers["Cache-Control"], "no-store, private")
+                    self.assertEqual(body, pdf_bytes)
+                    result = revocation_future.result(timeout=10)
+                    self.assertEqual(result["revoked_count"], 1)
+                    self.assertTrue(result["revoked"])
+                finally:
+                    allow_object_read.set()
+                    allow_retrieval_commit.set()
+
+            with self.SessionLocal() as db:
+                self.assertFalse(db.get(Allocation, allocation_id).active)
+                evaluator = db.get(User, evaluator_id)
+                with patch("app.main.get_object") as object_reader:
+                    with self.assertRaises(HTTPException) as raised:
+                        assigned_pdf(script_id, db, evaluator)
+                    self.assertEqual(raised.exception.status_code, 404)
+                    object_reader.assert_not_called()
+                self.assertEqual(
+                    db.query(AuditEvent).filter_by(
+                        actor_id=controller_id,
+                        action="SCRIPT_ALLOCATION_REVOKED",
+                        entity_id=allocation_id,
+                    ).count(),
+                    1,
+                )
+        finally:
+            with self.SessionLocal() as db:
+                db.query(AuditEvent).filter_by(
+                    actor_id=controller_id,
+                    action="SCRIPT_ALLOCATION_REVOKED",
+                ).delete(synchronize_session=False)
                 db.query(Allocation).filter_by(id=allocation_id).delete(
                     synchronize_session=False
                 )

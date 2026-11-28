@@ -19,7 +19,7 @@ def _client():
         aws_access_key_id=settings.r2_access_key_id,
         aws_secret_access_key=settings.r2_secret_access_key,
         region_name="auto",
-        config=Config(signature_version="s3v4", retries={"max_attempts": 3, "mode": "standard"}),
+        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}, retries={"max_attempts": 3, "mode": "standard"}),
     )
 
 def put_object(key: str, content: bytes, content_type: str = "application/pdf") -> None:
@@ -35,7 +35,13 @@ def put_object(key: str, content: bytes, content_type: str = "application/pdf") 
 
 def get_object(key: str) -> bytes:
     if r2_enabled():
-        response = _client().get_object(Bucket=settings.r2_bucket_name, Key=key)
+        try:
+            response = _client().get_object(Bucket=settings.r2_bucket_name, Key=key)
+        except ClientError as exc:
+            error_code = exc.response.get("Error", {}).get("Code", "")
+            if error_code in {"NoSuchKey", "NoSuchObject", "404"}:
+                raise FileNotFoundError(key) from exc
+            raise
         try:
             return response["Body"].read()
         finally:
