@@ -314,8 +314,19 @@ def main() -> None:
                     page.goto(BASE_URL, wait_until="networkidle")
 
                     page.locator('input[type="email"]').fill(EMAIL)
-                    page.get_by_role("button", name="Send verification codes").click()
-                    assert set(otp_codes) == {"email", "phone"}, "Both synthetic OTP deliveries must be captured."
+                    with page.expect_response(
+                        lambda response: response.url == API_URL + "/auth/request-otp"
+                        and response.request.method == "POST"
+                    ) as otp_request_response:
+                        page.get_by_role("button", name="Send verification codes").click()
+                    assert otp_request_response.value.status == 200, (
+                        f"OTP request failed: HTTP {otp_request_response.value.status} "
+                        f"{otp_request_response.value.text()}"
+                    )
+                    page.locator('input[inputmode="numeric"]').wait_for()
+                    assert set(otp_codes) == {"email", "phone"}, (
+                        f"Both synthetic OTP deliveries must be captured; captured channels: {sorted(otp_codes)}."
+                    )
 
                     page.locator('input[inputmode="numeric"]').fill(otp_codes["email"])
                     page.get_by_role("button", name="Verify email").click()
