@@ -589,6 +589,14 @@ test("admin script listing is super-admin-only, institution-scoped, and excludes
   assert.doesNotMatch(route, /IdentityMapping|register_number|Candidate\(/);
 });
 
+test("Master Admin static element bindings resolve to declared DOM IDs", () => {
+  const referenced = [...adminHtml.matchAll(/\$\(['"]([^'"]+)['"]\)/g)].map(([, id]) => id);
+  const declared = new Set([...adminHtml.matchAll(/\bid=["']([^"']+)["']/g)].map(([, id]) => id));
+  const missing = [...new Set(referenced)].filter(id => !declared.has(id));
+  assert.deepEqual(missing, [], "Master Admin references missing DOM IDs: " + missing.join(", "));
+  assert.match(adminHtml, /id="searchAssignmentEvaluators"/);
+});
+
 test("admin API status messages render untrusted response text without HTML interpretation", () => {
   const helper = adminHtml.match(/function message\(el,text,error=false\)\{[^}]*\}/)?.[0];
   assert.ok(helper, "Admin status message helper is missing.");

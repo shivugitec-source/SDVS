@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Connected Chromium-to-FastAPI integration test using only synthetic data.
 
-The React UI talks to the real local FastAPI app, a disposable SQLite database,
-and the real boto3 adapter pointed at an isolated rclone S3-compatible server.
-OTP delivery is replaced in-process with a test capture; no external provider,
-real account, production credential, or cloud service is used.
+The React UI talks to the real local FastAPI app through the restricted
+PostgreSQL runtime role, with a separate fixture administrator connection and
+the real boto3 adapter pointed at an isolated rclone S3-compatible server.
+OTP delivery is captured in-process; no external provider, real account,
+production credential, or cloud service is used.
 """
 from __future__ import annotations
 
@@ -24,6 +25,8 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
 from playwright.sync_api import sync_playwright
+from sqlalchemy import create_engine, text
+from sqlalchemy.orm import sessionmaker
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE_URL = "http://localhost:5173"
@@ -66,11 +69,19 @@ def wait_for_http(url: str, description: str, attempts: int = 60) -> None:
 
 
 def main() -> None:
+    database_url = os.environ.get("DATABASE_URL", "")
+    fixture_database_url = os.environ.get("FIXTURE_DATABASE_URL", "")
+    if not database_url.startswith("postgresql+psycopg://"):
+        raise RuntimeError("DATABASE_URL must use the disposable PostgreSQL sdvs_app role.")
+    if not fixture_database_url.startswith("postgresql+psycopg://"):
+        raise RuntimeError("FIXTURE_DATABASE_URL must use the disposable PostgreSQL fixture administrator.")
+    if database_url == fixture_database_url:
+        raise RuntimeError("API runtime and fixture database roles must be different.")
+
     with tempfile.TemporaryDirectory(prefix="sdvs-connected-e2e-") as temporary:
         temporary_path = Path(temporary)
         os.environ.update(
             {
-                "DATABASE_URL": f"sqlite:///{temporary_path / 'sdvs.sqlite'}",
                 "JWT_SECRET": "sdvs-ci-jwt-secret-0123456789-abcdefghijkl",
                 "OTP_SECRET": "sdvs-ci-otp-secret-0123456789-abcdefghijkl",
                 "OTP_TTL_MINUTES": "5",
@@ -94,7 +105,6 @@ def main() -> None:
         from pypdf import PdfWriter
 
         from backend.app import main as api_module
-        from backend.app.db import SessionLocal
         from backend.app.models import (
             Allocation,
             AuditEvent,
@@ -111,6 +121,8 @@ def main() -> None:
         )
         from backend.app.storage import _client, put_object
 
+        fixture_engine = create_engine(fixture_database_url, pool_pre_ping=True)
+        FixtureSessionLocal = sessionmaker(bind=fixture_engine, autoflush=False, autocommit=False)
         otp_codes: dict[str, str] = {}
 
         def capture_email_otp(address: str, code: str) -> None:
@@ -164,6 +176,11 @@ def main() -> None:
         try:
             api_thread.start()
             wait_for_http(API_URL + "/health", "FastAPI and S3-backed health check")
+            with api_module.engine.connect() as connection:
+                runtime_role = connection.execute(text("SELECT current_user")).scalar_one()
+            assert runtime_role == "sdvs_app", (
+                f"Connected evaluator API must run as sdvs_app, not {runtime_role!r}."
+            )
 
             writer = PdfWriter()
             writer.add_blank_page(width=612, height=792)
@@ -173,7 +190,7 @@ def main() -> None:
             expected_digest = hashlib.sha256(original_pdf).hexdigest()
             put_object(object_key, original_pdf, "application/pdf")
 
-            with SessionLocal() as db:
+            with FixtureSessionLocal() as db:
                 institution = Institution(name="Synthetic SDVS Institution", code="E2E")
                 db.add(institution)
                 db.flush()
@@ -461,7 +478,7 @@ def main() -> None:
                     assert "/evaluator/scripts" in api_paths
                     assert all(path.startswith("/evaluator/") or path.startswith("/auth/") or path == "/evaluations" or path.startswith("/evaluations/") for path in api_paths)
 
-                    with SessionLocal() as db:
+                    with FixtureSessionLocal() as db:
                         actions = {
                             event.action
                             for event in db.query(AuditEvent).all()
@@ -493,6 +510,8 @@ def main() -> None:
                     s3_client.delete_bucket(Bucket=BUCKET)
             except Exception:
                 pass
+            api_module.engine.dispose()
+            fixture_engine.dispose()
 
 
 if __name__ == "__main__":
