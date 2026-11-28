@@ -93,6 +93,43 @@ jobs:
           assert get_object(key) == b"sdvs-ci-roundtrip"
           print("Local storage adapter round-trip passed.")
           PY
+      - name: Start isolated rclone S3-compatible service
+        run: |
+          mkdir -p "$RUNNER_TEMP/sdvs-s3-data"
+          docker run --detach --name sdvs-rclone-s3 --publish 9000:9000 \
+            --volume "$RUNNER_TEMP/sdvs-s3-data:/data" \
+            rclone/rclone:1.76.0 --config /dev/null serve s3 \
+            --addr :9000 \
+            --auth-key sdvs-ci,sdvs-ci-secret-0123456789 \
+            --vfs-cache-mode off /data
+          for attempt in $(seq 1 60); do
+            status=$(curl --silent --output /dev/null --write-out "%{http_code}" http://127.0.0.1:9000/ || true)
+            if [ "$status" != "000" ]; then
+              echo "rclone S3 server is ready (HTTP $status)."
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs sdvs-rclone-s3
+          exit 1
+      - name: Exercise S3-compatible storage adapter against rclone S3
+        working-directory: backend
+        env:
+          JWT_SECRET: ci-only-secret-not-for-production
+          OTP_SECRET: ci-only-otp-secret
+          R2_ENDPOINT_URL: http://127.0.0.1:9000
+          R2_ACCESS_KEY_ID: sdvs-ci
+          R2_SECRET_ACCESS_KEY: sdvs-ci-secret-0123456789
+          R2_BUCKET_NAME: sdvs-ci-private
+          R2_REGION: us-east-1
+          REQUIRE_R2: "true"
+        run: python -m unittest discover -s tests -p 'test_s3_storage.py' -v
+      - name: Collect rclone S3 diagnostics on failure
+        if: failure()
+        run: docker logs sdvs-rclone-s3 || true
+      - name: Stop isolated rclone S3 service
+        if: always()
+        run: docker rm --force sdvs-rclone-s3 || true
       - name: Provision restricted PostgreSQL roles
         working-directory: backend
         env:
