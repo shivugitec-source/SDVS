@@ -928,7 +928,11 @@ class AdminAuthorizationTests(unittest.TestCase):
             headers={"Authorization": f"Bearer {self.master_token}"},
         )
         self.assertEqual(response.status_code, 200)
-        returned_ids = {item["id"] for item in response.json()}
+        page = response.json()
+        self.assertEqual(page["total"], 4)
+        self.assertEqual(page["limit"], 25)
+        self.assertFalse(page["has_more"])
+        returned_ids = {item["id"] for item in page["items"]}
         self.assertEqual(
             returned_ids,
             {self.master_id, self.evaluator_id, self.inactive_master_id, self.exam_controller_id},
