@@ -284,6 +284,29 @@ test("Master Admin assignment console uses bounded server pagination and privacy
   assert.ok(adminHtml.includes("page.total"));
 });
 
+test("Master Admin user management uses bounded institution-scoped pagination and evaluator filtering", () => {
+  const start = backendMain.indexOf('@app.get("/admin/users")');
+  assert.ok(start >= 0, "Admin user listing route is missing.");
+  const end = backendMain.indexOf('@app.post("/admin/users")', start);
+  const route = backendMain.slice(start, end);
+  assert.match(route, /limit: int = Query\(25, ge=1, le=100\)/);
+  assert.match(route, /offset: int = Query\(0, ge=0, le=100000\)/);
+  assert.match(route, /search: str \| None = Query\(None, max_length=80\)/);
+  assert.match(route, /role: str \| None = Query\(None\)/);
+  assert.match(route, /active: bool \| None = Query\(None\)/);
+  assert.match(route, /User\.institution_id == user\.institution_id/);
+  assert.match(route, /UserProfile\.email\.ilike\(pattern\)/);
+  assert.match(route, /"has_more": offset \+ len\(items\) < total/);
+  assert.ok(adminHtml.includes("userSearch"));
+  assert.ok(adminHtml.includes("userPageSize"));
+  assert.ok(adminHtml.includes("userPrev"));
+  assert.ok(adminHtml.includes("userNext"));
+  assert.ok(adminHtml.includes("call('/admin/users?'+params.toString())"));
+  assert.ok(adminHtml.includes("assignmentEvaluatorSearch"));
+  assert.ok(adminHtml.includes("role:'EVALUATOR',active:'true'"));
+  assert.ok(adminHtml.includes("limit:'100',offset:'0'"));
+});
+
 test("embedded fictional sample PDF decodes to the expected anonymous one-page script", () => {
   const match = html.match(/const DEMO_PDF_B64="([A-Za-z0-9+/=]+)"/);
   assert.ok(match, "Embedded demo PDF payload is missing.");
