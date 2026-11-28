@@ -165,6 +165,110 @@ class AdminAuthorizationTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 403)
 
+    def test_admin_user_list_is_paginated_searchable_and_institution_scoped(self):
+        suffix = uuid.uuid4().hex[:8]
+        user_ids = []
+        other_user_id = None
+        headers = {"Authorization": f"Bearer {self.master_token}"}
+        try:
+            with self.SessionLocal() as db:
+                other_institution_id = db.get(User, self.other_master_id).institution_id
+                for index in range(2):
+                    email = f"sdvs-user-page-{suffix}-{index}@example.test"
+                    account = User(
+                        institution_id=self.institution_id,
+                        username=email,
+                        password_hash="not-used-by-this-test",
+                        role=Role.EVALUATOR,
+                        active=index == 0,
+                    )
+                    db.add(account)
+                    db.flush()
+                    user_ids.append(account.id)
+                    db.add(UserProfile(
+                        user_id=account.id,
+                        full_name=f"SDVS User Page {suffix} {index}",
+                        email=email,
+                        phone=f"+9198{suffix}{index}",
+                    ))
+                outside = User(
+                    institution_id=other_institution_id,
+                    username=f"sdvs-user-page-{suffix}-outside@example.test",
+                    password_hash="not-used-by-this-test",
+                    role=Role.EVALUATOR,
+                )
+                db.add(outside)
+                db.flush()
+                other_user_id = outside.id
+                db.add(UserProfile(
+                    user_id=outside.id,
+                    full_name=f"SDVS User Page {suffix} Outside",
+                    email=outside.username,
+                    phone=f"+9197{suffix}99",
+                ))
+                db.commit()
+
+            first = self.client.get(
+                "/admin/users",
+                params={"search": f"SDVS User Page {suffix}", "limit": 1},
+                headers=headers,
+            )
+            self.assertEqual(first.status_code, 200, first.text)
+            first_page = first.json()
+            self.assertEqual(first_page["total"], 2)
+            self.assertEqual(len(first_page["items"]), 1)
+            self.assertTrue(first_page["has_more"])
+            self.assertEqual(first_page["limit"], 1)
+            self.assertEqual(first_page["offset"], 0)
+
+            second = self.client.get(
+                "/admin/users",
+                params={"search": f"SDVS User Page {suffix}", "limit": 1, "offset": 1},
+                headers=headers,
+            )
+            self.assertEqual(second.status_code, 200, second.text)
+            second_page = second.json()
+            self.assertEqual(second_page["total"], 2)
+            self.assertEqual(len(second_page["items"]), 1)
+            self.assertFalse(second_page["has_more"])
+            returned_ids = {item["id"] for item in first_page["items"] + second_page["items"]}
+            self.assertEqual(returned_ids, set(user_ids))
+            self.assertNotIn(other_user_id, returned_ids)
+
+            active_evaluators = self.client.get(
+                "/admin/users",
+                params={
+                    "search": f"SDVS User Page {suffix}",
+                    "role": "EVALUATOR",
+                    "active": "true",
+                    "limit": 10,
+                },
+                headers=headers,
+            )
+            self.assertEqual(active_evaluators.status_code, 200, active_evaluators.text)
+            filtered_page = active_evaluators.json()
+            self.assertEqual(filtered_page["total"], 1)
+            self.assertEqual(filtered_page["items"][0]["id"], user_ids[0])
+            self.assertTrue(filtered_page["items"][0]["active"])
+
+            invalid_role = self.client.get(
+                "/admin/users",
+                params={"role": "ROOT"},
+                headers=headers,
+            )
+            self.assertEqual(invalid_role.status_code, 422)
+        finally:
+            with self.SessionLocal() as db:
+                cleanup_ids = user_ids + ([other_user_id] if other_user_id else [])
+                if cleanup_ids:
+                    db.query(UserProfile).filter(UserProfile.user_id.in_(cleanup_ids)).delete(
+                        synchronize_session=False
+                    )
+                    db.query(User).filter(User.id.in_(cleanup_ids)).delete(
+                        synchronize_session=False
+                    )
+                    db.commit()
+
     def test_admin_script_list_is_paginated_searchable_anonymous_and_institution_scoped(self):
         fixture = self._create_evaluation_assignment()
         suffix = uuid.uuid4().hex[:8]
