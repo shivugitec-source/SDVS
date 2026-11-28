@@ -117,6 +117,9 @@ jobs:
           R2_REGION: us-east-1
           REQUIRE_R2: "true"
         run: python -m unittest discover -s tests -p 'test_s3_storage.py' -v
+      - name: Collect S3Mock diagnostics on failure
+        if: failure()
+        run: docker logs sdvs-s3mock || true
       - name: Stop isolated S3Mock service
         if: always()
         run: docker rm --force sdvs-s3mock || true
