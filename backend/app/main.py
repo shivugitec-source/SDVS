@@ -172,6 +172,99 @@ def admin_scripts(
     }
 
 
+@app.get("/examinations")
+def list_examinations(
+    limit: int = Query(25, ge=1, le=100),
+    offset: int = Query(0, ge=0, le=100000),
+    search: str | None = Query(None, max_length=80),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER")),
+):
+    """Return a bounded page of examinations belonging to the caller's institution."""
+    filtered = select(Examination.id).where(Examination.institution_id == user.institution_id)
+    term = (search or "").strip()
+    if term:
+        pattern = f"%{term}%"
+        filtered = filtered.where(
+            or_(Examination.name.ilike(pattern), Examination.academic_year.ilike(pattern))
+        )
+    total = db.scalar(select(func.count()).select_from(filtered.subquery())) or 0
+    page_ids = db.scalars(
+        filtered.order_by(Examination.name, Examination.id).offset(offset).limit(limit)
+    ).all()
+    items = []
+    if page_ids:
+        rows = db.execute(
+            select(Examination, func.count(Subject.id))
+            .outerjoin(Subject, Subject.examination_id == Examination.id)
+            .where(Examination.id.in_(page_ids), Examination.institution_id == user.institution_id)
+            .group_by(Examination.id)
+            .order_by(Examination.name, Examination.id)
+        ).all()
+        items = [
+            {
+                "id": exam.id,
+                "name": exam.name,
+                "academic_year": exam.academic_year,
+                "status": exam.status,
+                "subject_count": subject_count,
+            }
+            for exam, subject_count in rows
+        ]
+    return {
+        "items": items,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "has_more": offset + len(items) < total,
+    }
+
+
+@app.get("/examinations/{exam_id}/subjects")
+def list_exam_subjects(
+    exam_id: str,
+    limit: int = Query(100, ge=1, le=100),
+    offset: int = Query(0, ge=0, le=100000),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER")),
+):
+    """Return subjects only after verifying the parent examination's institution."""
+    exam = db.get(Examination, exam_id)
+    if not exam or exam.institution_id != user.institution_id:
+        raise HTTPException(404, "Examination not found")
+    filtered = select(Subject.id).where(Subject.examination_id == exam.id)
+    total = db.scalar(select(func.count()).select_from(filtered.subquery())) or 0
+    page_ids = db.scalars(
+        filtered.order_by(Subject.code, Subject.id).offset(offset).limit(limit)
+    ).all()
+    items = []
+    if page_ids:
+        rows = db.execute(
+            select(Subject, func.count(Question.id))
+            .outerjoin(Question, Question.subject_id == Subject.id)
+            .where(Subject.id.in_(page_ids), Subject.examination_id == exam.id)
+            .group_by(Subject.id)
+            .order_by(Subject.code, Subject.id)
+        ).all()
+        items = [
+            {
+                "id": subject.id,
+                "code": subject.code,
+                "name": subject.name,
+                "max_marks": float(subject.max_marks),
+                "question_count": question_count,
+            }
+            for subject, question_count in rows
+        ]
+    return {
+        "items": items,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "has_more": offset + len(items) < total,
+    }
+
+
 @app.post("/examinations")
 def create_exam(body: ExamIn, db: Session = Depends(get_db), user: User = Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER"))):
     obj = Examination(institution_id=user.institution_id, name=body.name, academic_year=body.academic_year)
