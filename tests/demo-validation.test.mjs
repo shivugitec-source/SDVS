@@ -253,7 +253,7 @@ test("admin API URL normalization removes a trailing slash", () => {
 
 test("admin portal preserves master-admin gating, server authorization, and safe session handling", () => {
   assert.ok(adminHtml.includes("if(d.user?.role!=='SUPER_ADMIN')"), "OTP sign-in must reject non-master-admin roles.");
-  assert.ok(adminHtml.includes("async function resumeSession(){try{const users=await call('/admin/users');"), "A saved session must be re-authorized by the backend before showing admin controls.");
+  assert.ok(adminHtml.includes("async function resumeSession(){try{await call('/admin/users?limit=1&offset=0');"), "A saved session must be re-authorized by the backend before showing admin controls.");
   assert.ok(adminHtml.includes("if(token)resumeSession();"), "Saved tokens must pass through the authorization check.");
   assert.ok(adminHtml.includes("function esc(s)"));
   assert.ok(adminHtml.includes("esc(u.name)"));
@@ -262,7 +262,10 @@ test("admin portal preserves master-admin gating, server authorization, and safe
   assert.ok(adminHtml.includes("esc(u.phone||'—')"));
   assert.ok(adminHtml.includes("sessionStorage.setItem('sdvs_token',token)"));
   assert.ok(!adminHtml.includes("localStorage.setItem('sdvs_token'"));
-  assert.ok(backendMain.includes('def admin_users(db:Session=Depends(get_db),user:User=Depends(require_roles("SUPER_ADMIN"))):'));
+  const adminUsersStart = backendMain.indexOf('@app.get("/admin/users")');
+  const adminUsersEnd = backendMain.indexOf('@app.post("/admin/users")', adminUsersStart);
+  assert.ok(adminUsersStart >= 0 && adminUsersEnd > adminUsersStart);
+  assert.match(backendMain.slice(adminUsersStart, adminUsersEnd), /require_roles\("SUPER_ADMIN"\)/);
   assert.ok(backendMain.includes('def admin_create_user(body:AdminUserCreateIn,db:Session=Depends(get_db),user:User=Depends(require_roles("SUPER_ADMIN"))):'));
   assert.ok(backendMain.includes('def admin_set_user_active(user_id:str,active:bool,db:Session=Depends(get_db),user:User=Depends(require_roles("SUPER_ADMIN"))):'));
 });
@@ -563,7 +566,8 @@ test("Master Admin assignment console uses the paginated script, allocation, and
   assert.match(adminHtml, /data-tab="assignments"/);
   assert.match(adminHtml, /async function loadAssignments\(resetPage=false\)/);
   assert.ok(adminHtml.includes("call('/admin/scripts?'+params.toString())"));
-  assert.ok(adminHtml.includes("call('/admin/users')"));
+  assert.ok(adminHtml.includes("loadAssignmentEvaluators"));
+  assert.ok(adminHtml.includes("call('/admin/users?'+params.toString())"));
   assert.ok(adminHtml.includes("call('/allocations'"));
   assert.ok(adminHtml.includes("call('/allocations/'+encodeURIComponent(allocationId)+'/revoke'"));
   assert.match(adminHtml, /data-assign-script/);
