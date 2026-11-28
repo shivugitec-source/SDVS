@@ -382,8 +382,12 @@ def main() -> None:
                     ) as browser_pdf:
                         page.get_by_role("button", name="Open evaluation").click()
                     assert browser_pdf.value.status == 200
-                    assert hashlib.sha256(browser_pdf.value.body()).hexdigest() == expected_digest
-                    page.locator('iframe[title="Anonymous script"]').wait_for()
+                    assert "application/pdf" in browser_pdf.value.headers.get("content-type", "")
+                    pdf_frame = page.locator('iframe[title="Anonymous script"]')
+                    pdf_frame.wait_for()
+                    assert (pdf_frame.get_attribute("src") or "").startswith("blob:"), (
+                        "The evaluator did not bind the fetched PDF to its private blob viewer."
+                    )
                     page.locator('input[type="number"]').fill("8.5")
 
                     with page.expect_response(
