@@ -282,10 +282,44 @@ def create_subject(exam_id: str, body: SubjectIn, db: Session = Depends(get_db),
 @app.post("/subjects/{subject_id}/questions")
 def create_question(subject_id: str, body: QuestionIn, db: Session = Depends(get_db),
                     user: User = Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER", "CHIEF_EXAMINER"))):
-    subject = db.get(Subject, subject_id)
+    # Lock the parent subject so concurrent question creation cannot over-allocate
+    # its total marks under PostgreSQL's READ COMMITTED isolation.
+    subject = db.scalar(
+        select(Subject).where(Subject.id == subject_id).with_for_update()
+    )
     if not subject or db.get(Examination, subject.examination_id).institution_id != user.institution_id:
         raise HTTPException(404, "Subject not found")
-    q = Question(subject_id=subject.id, question_number=body.question_number, max_marks=body.max_marks, rubric=body.rubric)
+
+    question_number = body.question_number.strip()
+    if not question_number:
+        raise HTTPException(422, "Question number is required.")
+    duplicate = db.scalar(
+        select(Question.id).where(
+            Question.subject_id == subject.id,
+            Question.question_number == question_number,
+        )
+    )
+    if duplicate:
+        raise HTTPException(409, "Question number already exists for this subject.")
+
+    configured_total = db.scalar(
+        select(func.coalesce(func.sum(Question.max_marks), 0)).where(
+            Question.subject_id == subject.id
+        )
+    ) or Decimal("0")
+    requested_max = Decimal(str(body.max_marks))
+    if Decimal(str(configured_total)) + requested_max > Decimal(str(subject.max_marks)):
+        raise HTTPException(
+            422,
+            "Total question maximum marks cannot exceed the subject maximum marks.",
+        )
+
+    q = Question(
+        subject_id=subject.id,
+        question_number=question_number,
+        max_marks=requested_max,
+        rubric=body.rubric,
+    )
     db.add(q); db.flush(); audit(db, user, "QUESTION_CREATED", "question", q.id); db.commit()
     return {"id": q.id, "question_number": q.question_number, "max_marks": float(q.max_marks)}
 
