@@ -16,7 +16,21 @@ concurrency:
 jobs:
   validate-browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: sdvs-browser-postgres-ci-only
+          POSTGRES_DB: sdvs_browser
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sdvs_browser"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -44,6 +58,24 @@ jobs:
         env:
           VITE_API_URL: http://127.0.0.1:8000
         run: npm run build
+      - name: Provision restricted PostgreSQL roles for connected Master Admin test
+        working-directory: backend
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGDATABASE: sdvs_browser
+          PGUSER: postgres
+          PGPASSWORD: sdvs-browser-postgres-ci-only
+          SDVS_MIGRATOR_PASSWORD: sdvs-migrator-browser-ci-only-0123456789
+          SDVS_APP_PASSWORD: sdvs-app-browser-ci-only-0123456789
+        run: psql -v ON_ERROR_STOP=1 -f sql/provision_roles.sql
+      - name: Apply PostgreSQL migrations for connected Master Admin test
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+psycopg://sdvs_migrator:sdvs-migrator-browser-ci-only-0123456789@127.0.0.1:5432/sdvs_browser
+        run: |
+          alembic upgrade head
+          python scripts/verify_migrations.py
       - name: Exercise evaluator UI contract with mocked API
         run: python tests/browser_e2e.py
       - name: Start isolated rclone S3-compatible service
@@ -68,6 +100,23 @@ jobs:
           exit 1
       - name: Exercise connected React, FastAPI, SQLite, and S3 workflow
         run: python tests/browser_api_e2e.py
+      - name: Exercise connected Master Admin upload with PostgreSQL and S3
+        env:
+          DATABASE_URL: postgresql+psycopg://sdvs_app:sdvs-app-browser-ci-only-0123456789@127.0.0.1:5432/sdvs_browser
+          FIXTURE_DATABASE_URL: postgresql+psycopg://postgres:sdvs-browser-postgres-ci-only@127.0.0.1:5432/sdvs_browser
+          JWT_SECRET: sdvs-ci-admin-jwt-secret-0123456789-abcdefghijkl
+          OTP_SECRET: sdvs-ci-admin-otp-secret-0123456789-abcdefghijkl
+          OTP_TTL_MINUTES: "5"
+          REQUIRE_R2: "true"
+          R2_ENDPOINT_URL: http://127.0.0.1:9000
+          R2_ACCESS_KEY_ID: sdvs-ci
+          R2_SECRET_ACCESS_KEY: sdvs-ci-secret-0123456789
+          R2_BUCKET_NAME: sdvs-admin-upload-e2e
+          R2_REGION: us-east-1
+          STORAGE_DIR: /tmp/sdvs-admin-unused-storage
+          MAX_UPLOAD_MB: "25"
+          DEV_BOOTSTRAP: "false"
+        run: python tests/browser_admin_upload_e2e.py
       - name: Collect connected S3 diagnostics on failure
         if: failure()
         run: docker logs sdvs-browser-s3 || true
