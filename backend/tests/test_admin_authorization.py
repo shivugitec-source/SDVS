@@ -842,6 +842,394 @@ class AdminAuthorizationTests(unittest.TestCase):
                     ).delete(synchronize_session=False)
                     db.commit()
 
+    def test_full_synthetic_examination_upload_assignment_and_submission_lifecycle(self):
+        suffix = uuid.uuid4().hex[:8]
+        exam_id = subject_id = question_id = script_id = allocation_id = evaluation_id = None
+        stored_objects = {}
+        candidate_name = f"Synthetic Candidate {suffix}"
+        register_number = f"SYNTH-{suffix}"
+        evaluator_email = "evaluator-a@example.test"
+        evaluator_phone = "+919000000002"
+        admin_headers = {"Authorization": f"Bearer {self.master_token}"}
+
+        try:
+            exam_response = self.client.post(
+                "/examinations",
+                json={
+                    "name": f"Synthetic Lifecycle Examination {suffix}",
+                    "academic_year": "2026-27",
+                },
+                headers=admin_headers,
+            )
+            self.assertEqual(exam_response.status_code, 200, exam_response.text)
+            exam_id = exam_response.json()["id"]
+
+            subject_response = self.client.post(
+                f"/examinations/{exam_id}/subjects",
+                json={
+                    "code": f"SYN-{suffix}",
+                    "name": "Synthetic Lifecycle Subject",
+                    "max_marks": 10,
+                },
+                headers=admin_headers,
+            )
+            self.assertEqual(subject_response.status_code, 200, subject_response.text)
+            subject_id = subject_response.json()["id"]
+
+            question_response = self.client.post(
+                f"/subjects/{subject_id}/questions",
+                json={
+                    "question_number": "1",
+                    "max_marks": 10,
+                    "rubric": "Synthetic rubric; award marks for the stated method.",
+                },
+                headers=admin_headers,
+            )
+            self.assertEqual(question_response.status_code, 200, question_response.text)
+            question_id = question_response.json()["id"]
+
+            writer = PdfWriter()
+            writer.add_blank_page(width=72, height=72)
+            source_pdf = io.BytesIO()
+            writer.write(source_pdf)
+            raw_pdf = source_pdf.getvalue()
+            self.assertTrue(raw_pdf.startswith(b"%PDF-"))
+
+            def store_private_object(key, content, content_type="application/pdf"):
+                self.assertEqual(content_type, "application/pdf")
+                stored_objects[key] = content
+
+            with patch("app.main.put_object", side_effect=store_private_object):
+                upload_response = self.client.post(
+                    "/scripts/upload",
+                    data={
+                        "subject_id": subject_id,
+                        "candidate_name": candidate_name,
+                        "register_number": register_number,
+                    },
+                    files={
+                        "file": (
+                            "synthetic-anonymous-answer.pdf",
+                            raw_pdf,
+                            "application/pdf",
+                        )
+                    },
+                    headers=admin_headers,
+                )
+            self.assertEqual(upload_response.status_code, 200, upload_response.text)
+            upload_payload = upload_response.json()
+            self.assertEqual(
+                set(upload_payload),
+                {"script_id", "anonymous_code", "page_count", "sha256"},
+            )
+            script_id = upload_payload["script_id"]
+            self.assertTrue(upload_payload["anonymous_code"].startswith("SDVS-"))
+            self.assertEqual(upload_payload["page_count"], 1)
+            self.assertRegex(upload_payload["sha256"], r"^[0-9a-f]{64}$")
+            self.assertNotIn(candidate_name, upload_response.text)
+            self.assertNotIn(register_number, upload_response.text)
+            self.assertEqual(len(stored_objects), 1)
+
+            with self.SessionLocal() as db:
+                script = db.get(EvaluationScript, script_id)
+                self.assertIsNotNone(script)
+                self.assertEqual(script.pdf_sha256, upload_payload["sha256"])
+                self.assertEqual(
+                    hashlib.sha256(stored_objects[script.object_key]).hexdigest(),
+                    script.pdf_sha256,
+                )
+                mapping = db.query(IdentityMapping).filter_by(script_id=script_id).one()
+                candidate = db.get(Candidate, mapping.candidate_id)
+                self.assertEqual(candidate.full_name, candidate_name)
+                self.assertEqual(candidate.register_number, register_number)
+
+            admin_script_list = self.client.get(
+                "/admin/scripts",
+                params={"search": upload_payload["anonymous_code"]},
+                headers=admin_headers,
+            )
+            self.assertEqual(admin_script_list.status_code, 200, admin_script_list.text)
+            self.assertEqual(admin_script_list.json()["total"], 1)
+            self.assertNotIn(candidate_name, admin_script_list.text)
+            self.assertNotIn(register_number, admin_script_list.text)
+
+            evaluator_headers_before_assignment = {
+                "Authorization": f"Bearer {self.evaluator_token}"
+            }
+            unassigned_pdf = self.client.get(
+                f"/evaluator/scripts/{script_id}/pdf",
+                headers=evaluator_headers_before_assignment,
+            )
+            self.assertEqual(unassigned_pdf.status_code, 404)
+
+            allocation_response = self.client.post(
+                "/allocations",
+                json={"script_id": script_id, "evaluator_id": self.evaluator_id},
+                headers=admin_headers,
+            )
+            self.assertEqual(allocation_response.status_code, 200, allocation_response.text)
+            allocation_id = allocation_response.json()["allocation_id"]
+
+            delivered = {}
+            with (
+                patch(
+                    "app.main.send_email_otp",
+                    side_effect=lambda destination, code: delivered.__setitem__(
+                        "email", (destination, code)
+                    ),
+                ),
+                patch(
+                    "app.main.send_sms_otp",
+                    side_effect=lambda destination, code: delivered.__setitem__(
+                        "phone", (destination, code)
+                    ),
+                ),
+                patch("app.main.secrets.randbelow", side_effect=[135790, 246801]),
+            ):
+                requested = self.client.post(
+                    "/auth/request-otp",
+                    json={"email": evaluator_email},
+                )
+            self.assertEqual(requested.status_code, 200, requested.text)
+            self.assertEqual(
+                delivered,
+                {
+                    "email": (evaluator_email, "135790"),
+                    "phone": (evaluator_phone, "246801"),
+                },
+            )
+
+            email_verified = self.client.post(
+                "/auth/verify-otp",
+                json={
+                    "email": evaluator_email,
+                    "channel": "email",
+                    "code": "135790",
+                },
+            )
+            self.assertEqual(email_verified.status_code, 200, email_verified.text)
+            self.assertFalse(email_verified.json()["both_channels_verified"])
+            self.assertNotIn("access_token", email_verified.json())
+
+            phone_verified = self.client.post(
+                "/auth/verify-otp",
+                json={
+                    "email": evaluator_email,
+                    "channel": "phone",
+                    "code": "246801",
+                },
+            )
+            self.assertEqual(phone_verified.status_code, 200, phone_verified.text)
+            session = phone_verified.json()
+            self.assertTrue(session["both_channels_verified"])
+            self.assertEqual(session["user"]["role"], "EVALUATOR")
+            evaluator_headers = {
+                "Authorization": f"Bearer {session['access_token']}"
+            }
+
+            assigned_scripts = self.client.get(
+                "/evaluator/scripts",
+                headers=evaluator_headers,
+            )
+            self.assertEqual(assigned_scripts.status_code, 200, assigned_scripts.text)
+            self.assertIn(
+                script_id,
+                {item["script_id"] for item in assigned_scripts.json()},
+            )
+            self.assertNotIn(candidate_name, assigned_scripts.text)
+            self.assertNotIn(register_number, assigned_scripts.text)
+
+            with patch("app.main.get_object", return_value=b"tampered-pdf"):
+                corrupted_pdf = self.client.get(
+                    f"/evaluator/scripts/{script_id}/pdf",
+                    headers=evaluator_headers,
+                )
+            self.assertEqual(corrupted_pdf.status_code, 503)
+            self.assertEqual(
+                corrupted_pdf.json()["detail"],
+                "Stored PDF integrity check failed.",
+            )
+
+            with patch(
+                "app.main.get_object",
+                side_effect=lambda key: stored_objects[key],
+            ):
+                retrieved_pdf = self.client.get(
+                    f"/evaluator/scripts/{script_id}/pdf",
+                    headers=evaluator_headers,
+                )
+            self.assertEqual(retrieved_pdf.status_code, 200, retrieved_pdf.text)
+            self.assertEqual(retrieved_pdf.headers["content-type"], "application/pdf")
+            self.assertEqual(retrieved_pdf.headers["cache-control"], "no-store, private")
+            self.assertEqual(
+                hashlib.sha256(retrieved_pdf.content).hexdigest(),
+                upload_payload["sha256"],
+            )
+
+            questions = self.client.get(
+                f"/evaluator/scripts/{script_id}/questions",
+                headers=evaluator_headers,
+            )
+            self.assertEqual(questions.status_code, 200, questions.text)
+            self.assertEqual(len(questions.json()), 1)
+            self.assertEqual(questions.json()[0]["id"], question_id)
+            self.assertNotIn(candidate_name, questions.text)
+            self.assertNotIn(register_number, questions.text)
+
+            initial_evaluation = self.client.get(
+                f"/evaluator/scripts/{script_id}/evaluation",
+                headers=evaluator_headers,
+            )
+            self.assertEqual(initial_evaluation.status_code, 200, initial_evaluation.text)
+            self.assertEqual(initial_evaluation.json()["status"], "DRAFT")
+            self.assertIsNone(initial_evaluation.json()["id"])
+            self.assertEqual(initial_evaluation.json()["marks"], [])
+
+            saved = self.client.post(
+                "/evaluations",
+                json={
+                    "script_id": script_id,
+                    "marks": [{
+                        "question_id": question_id,
+                        "marks": 8.25,
+                        "remark": "Synthetic valuation complete.",
+                        "private_note": "Synthetic internal note.",
+                    }],
+                },
+                headers=evaluator_headers,
+            )
+            self.assertEqual(saved.status_code, 200, saved.text)
+            evaluation_id = saved.json()["evaluation_id"]
+            self.assertEqual(float(saved.json()["draft_total"]), 8.25)
+
+            submitted = self.client.post(
+                f"/evaluations/{evaluation_id}/submit",
+                headers=evaluator_headers,
+            )
+            self.assertEqual(submitted.status_code, 200, submitted.text)
+            submitted_payload = submitted.json()
+            self.assertEqual(submitted_payload["status"], "SUBMITTED")
+            self.assertEqual(float(submitted_payload["total_marks"]), 8.25)
+            self.assertRegex(
+                submitted_payload["content_sha256"],
+                r"^[0-9a-f]{64}$",
+            )
+
+            locked_save = self.client.post(
+                "/evaluations",
+                json={
+                    "script_id": script_id,
+                    "marks": [{"question_id": question_id, "marks": 1}],
+                },
+                headers=evaluator_headers,
+            )
+            self.assertEqual(locked_save.status_code, 409)
+            repeated_submit = self.client.post(
+                f"/evaluations/{evaluation_id}/submit",
+                headers=evaluator_headers,
+            )
+            self.assertEqual(repeated_submit.status_code, 409)
+
+            final_evaluation = self.client.get(
+                f"/evaluator/scripts/{script_id}/evaluation",
+                headers=evaluator_headers,
+            )
+            self.assertEqual(final_evaluation.status_code, 200, final_evaluation.text)
+            self.assertEqual(final_evaluation.json()["status"], "SUBMITTED")
+            self.assertEqual(float(final_evaluation.json()["total_marks"]), 8.25)
+            self.assertEqual(float(final_evaluation.json()["marks"][0]["marks"]), 8.25)
+            self.assertNotIn(candidate_name, final_evaluation.text)
+            self.assertNotIn(register_number, final_evaluation.text)
+
+            with self.SessionLocal() as db:
+                persisted = db.get(Evaluation, evaluation_id)
+                submitted_script = db.get(EvaluationScript, script_id)
+                self.assertEqual(persisted.status, Status.SUBMITTED)
+                self.assertEqual(
+                    persisted.content_hash,
+                    submitted_payload["content_sha256"],
+                )
+                self.assertEqual(float(persisted.total_marks), 8.25)
+                self.assertEqual(submitted_script.status, "SUBMITTED")
+
+            self.assertEqual(
+                self.client.get(
+                    "/admin/dashboard",
+                    headers=evaluator_headers,
+                ).status_code,
+                403,
+            )
+        finally:
+            with self.SessionLocal() as db:
+                db.query(OTPChallenge).filter_by(
+                    user_id=self.evaluator_id
+                ).delete(synchronize_session=False)
+
+                evaluation_ids = []
+                allocation_ids = []
+                candidate_ids = []
+                if script_id:
+                    evaluation_ids = [
+                        row.id for row in db.query(Evaluation).filter_by(
+                            script_id=script_id,
+                            evaluator_id=self.evaluator_id,
+                        ).all()
+                    ]
+                    allocation_ids = [
+                        row.id for row in db.query(Allocation).filter_by(
+                            script_id=script_id
+                        ).all()
+                    ]
+                    mappings = db.query(IdentityMapping).filter_by(
+                        script_id=script_id
+                    ).all()
+                    candidate_ids = [row.candidate_id for row in mappings]
+                    db.query(IdentityMapping).filter_by(
+                        script_id=script_id
+                    ).delete(synchronize_session=False)
+                    db.query(EvaluationScript).filter_by(
+                        id=script_id
+                    ).delete(synchronize_session=False)
+
+                if evaluation_ids:
+                    db.query(QuestionMark).filter(
+                        QuestionMark.evaluation_id.in_(evaluation_ids)
+                    ).delete(synchronize_session=False)
+                    db.query(Evaluation).filter(
+                        Evaluation.id.in_(evaluation_ids)
+                    ).delete(synchronize_session=False)
+                if allocation_ids:
+                    db.query(Allocation).filter(
+                        Allocation.id.in_(allocation_ids)
+                    ).delete(synchronize_session=False)
+                if candidate_ids:
+                    db.query(Candidate).filter(
+                        Candidate.id.in_(candidate_ids)
+                    ).delete(synchronize_session=False)
+                if subject_id:
+                    db.query(Question).filter_by(
+                        subject_id=subject_id
+                    ).delete(synchronize_session=False)
+                    db.query(Subject).filter_by(
+                        id=subject_id
+                    ).delete(synchronize_session=False)
+                if exam_id:
+                    db.query(Examination).filter_by(
+                        id=exam_id
+                    ).delete(synchronize_session=False)
+
+                entity_ids = [
+                    value for value in [
+                        exam_id, subject_id, question_id, script_id,
+                        allocation_id, evaluation_id, *evaluation_ids, *allocation_ids,
+                    ] if value
+                ]
+                if entity_ids:
+                    db.query(AuditEvent).filter(
+                        AuditEvent.entity_id.in_(entity_ids)
+                    ).delete(synchronize_session=False)
+                db.commit()
+
     def test_evaluator_creation_rejects_legacy_password_only_contract(self):
         response = self.client.post(
             "/users/evaluators",
