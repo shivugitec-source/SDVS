@@ -1184,13 +1184,6 @@ class AdminAuthorizationTests(unittest.TestCase):
                         script_id=script_id
                     ).all()
                     candidate_ids = [row.candidate_id for row in mappings]
-                    db.query(IdentityMapping).filter_by(
-                        script_id=script_id
-                    ).delete(synchronize_session=False)
-                    db.query(EvaluationScript).filter_by(
-                        id=script_id
-                    ).delete(synchronize_session=False)
-
                 if evaluation_ids:
                     db.query(QuestionMark).filter(
                         QuestionMark.evaluation_id.in_(evaluation_ids)
@@ -1201,6 +1194,13 @@ class AdminAuthorizationTests(unittest.TestCase):
                 if allocation_ids:
                     db.query(Allocation).filter(
                         Allocation.id.in_(allocation_ids)
+                    ).delete(synchronize_session=False)
+                if script_id:
+                    db.query(IdentityMapping).filter_by(
+                        script_id=script_id
+                    ).delete(synchronize_session=False)
+                    db.query(EvaluationScript).filter_by(
+                        id=script_id
                     ).delete(synchronize_session=False)
                 if candidate_ids:
                     db.query(Candidate).filter(
