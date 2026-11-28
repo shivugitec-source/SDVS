@@ -8,6 +8,7 @@ const html = await readFile(new URL("../docs/index.html", import.meta.url), "utf
 const pagesWorkflow = await readFile(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
 const adminHtml = await readFile(new URL("../docs/admin.html", import.meta.url), "utf8");
 const backendMain = await readFile(new URL("../backend/app/main.py", import.meta.url), "utf8");
+const browserApiE2e = await readFile(new URL("./browser_api_e2e.py", import.meta.url), "utf8");
 const validator = html.match(/function hasInvalidMarks\(list\)\s*\{[^\n]*\}/);
 assert.ok(validator, "Question mark validation helper is missing.");
 
@@ -678,4 +679,16 @@ test("Master Admin PDF intake uses multipart FormData and requires a redaction a
   assert.match(adminHtml, /does not automatically redact names, register numbers or handwriting/i);
   assert.match(backendMain, /candidate_name: str = Form\(\.\.\.\)/);
   assert.match(backendMain, /register_number: str = Form\(\.\.\.\)/);
+});
+
+
+test("connected PostgreSQL evaluator workflow covers concurrent sessions, draft/submit races, and revocation locking", () => {
+  assert.match(browserApiE2e, /SECOND_EMAIL/);
+  assert.match(browserApiE2e, /ThreadPoolExecutor/);
+  assert.match(browserApiE2e, /update_barrier = threading\.Barrier\(2\)/);
+  assert.match(browserApiE2e, /submit_barrier = threading\.Barrier\(2\)/);
+  assert.match(browserApiE2e, /pg_stat_activity/);
+  assert.match(browserApiE2e, /wait_event_type = 'Lock'/);
+  assert.match(browserApiE2e, /persisted_evaluation\.content_hash == persisted_digest/);
+  assert.match(browserApiE2e, /assert not browser_errors/);
 });

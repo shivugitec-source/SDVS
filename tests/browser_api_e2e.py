@@ -19,6 +19,8 @@ import tempfile
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
@@ -33,9 +35,12 @@ BASE_URL = "http://localhost:5173"
 API_URL = "http://127.0.0.1:8000"
 EMAIL = "evaluator@example.test"
 PHONE = "+15555550123"
+SECOND_EMAIL = "evaluator-two@example.test"
+SECOND_PHONE = "+15555550126"
 CANDIDATE_NAME = "Synthetic Candidate"
 REGISTER_NUMBER = "REG-SYNTH-001"
 ANONYMOUS_CODE = "SDVS-E2E-001"
+SECOND_ANONYMOUS_CODE = "SDVS-E2E-002"
 BUCKET = "sdvs-browser-e2e"
 
 
@@ -109,11 +114,13 @@ def main() -> None:
             Allocation,
             AuditEvent,
             Candidate,
+            Evaluation,
             EvaluationScript,
             Examination,
             IdentityMapping,
             Institution,
             Question,
+            QuestionMark,
             Role,
             Subject,
             User,
@@ -126,12 +133,14 @@ def main() -> None:
         otp_codes: dict[str, str] = {}
 
         def capture_email_otp(address: str, code: str) -> None:
-            assert address == EMAIL
-            otp_codes["email"] = code
+            if address not in {EMAIL, SECOND_EMAIL}:
+                raise AssertionError(f"Unexpected synthetic OTP email recipient: {address}")
+            otp_codes[f"{address}:email"] = code
 
         def capture_sms_otp(phone: str, code: str) -> None:
-            assert phone == PHONE
-            otp_codes["phone"] = code
+            if phone not in {PHONE, SECOND_PHONE}:
+                raise AssertionError(f"Unexpected synthetic OTP phone recipient: {phone}")
+            otp_codes[f"{phone}:phone"] = code
 
         # Replace only the outbound delivery functions in this isolated process.
         # OTP generation, hashing, attempt accounting, expiry, pair matching,
@@ -171,6 +180,7 @@ def main() -> None:
         api_thread = threading.Thread(target=server.run, name="sdvs-fastapi-e2e", daemon=True)
         static_server = None
         object_key = f"browser-e2e/{uuid.uuid4().hex}.pdf"
+        second_object_key = f"browser-e2e/{uuid.uuid4().hex}.pdf"
         original_pdf = b""
 
         try:
@@ -189,6 +199,7 @@ def main() -> None:
             original_pdf = pdf_buffer.getvalue()
             expected_digest = hashlib.sha256(original_pdf).hexdigest()
             put_object(object_key, original_pdf, "application/pdf")
+            put_object(second_object_key, original_pdf, "application/pdf")
 
             with FixtureSessionLocal() as db:
                 institution = Institution(name="Synthetic SDVS Institution", code="E2E")
@@ -202,6 +213,13 @@ def main() -> None:
                     role=Role.EVALUATOR,
                     active=True,
                 )
+                second_evaluator = User(
+                    institution_id=institution.id,
+                    username="synthetic-evaluator-two",
+                    password_hash="unused-otp-test-hash",
+                    role=Role.EVALUATOR,
+                    active=True,
+                )
                 administrator = User(
                     institution_id=institution.id,
                     username="synthetic-admin",
@@ -209,10 +227,10 @@ def main() -> None:
                     role=Role.SUPER_ADMIN,
                     active=True,
                 )
-                db.add_all([evaluator, administrator])
+                db.add_all([evaluator, second_evaluator, administrator])
                 db.flush()
 
-                db.add(
+                db.add_all([
                     UserProfile(
                         user_id=evaluator.id,
                         full_name="Synthetic Evaluator",
@@ -220,8 +238,16 @@ def main() -> None:
                         phone=PHONE,
                         email_verified=False,
                         phone_verified=False,
-                    )
-                )
+                    ),
+                    UserProfile(
+                        user_id=second_evaluator.id,
+                        full_name="Synthetic Evaluator Two",
+                        email=SECOND_EMAIL,
+                        phone=SECOND_PHONE,
+                        email_verified=False,
+                        phone_verified=False,
+                    ),
+                ])
                 examination = Examination(
                     institution_id=institution.id,
                     name="Synthetic Browser E2E Examination",
@@ -251,7 +277,12 @@ def main() -> None:
                     register_number=REGISTER_NUMBER,
                     full_name=CANDIDATE_NAME,
                 )
-                db.add_all([question, candidate])
+                second_candidate = Candidate(
+                    institution_id=institution.id,
+                    register_number="REG-SYNTH-002",
+                    full_name="Synthetic Candidate Two",
+                )
+                db.add_all([question, candidate, second_candidate])
                 db.flush()
 
                 script = EvaluationScript(
@@ -263,24 +294,49 @@ def main() -> None:
                     page_count=1,
                     status="UPLOADED",
                 )
-                db.add(script)
+                second_script = EvaluationScript(
+                    institution_id=institution.id,
+                    subject_id=subject.id,
+                    anonymous_code=SECOND_ANONYMOUS_CODE,
+                    object_key=second_object_key,
+                    pdf_sha256=expected_digest,
+                    page_count=1,
+                    status="UPLOADED",
+                )
+                db.add_all([script, second_script])
                 db.flush()
 
                 identity_mapping = IdentityMapping(
                     candidate_id=candidate.id,
                     script_id=script.id,
                 )
+                second_identity_mapping = IdentityMapping(
+                    candidate_id=second_candidate.id,
+                    script_id=second_script.id,
+                )
                 allocation = Allocation(
                     script_id=script.id,
                     evaluator_id=evaluator.id,
                     active=True,
                 )
-                db.add_all([identity_mapping, allocation])
+                second_allocation = Allocation(
+                    script_id=second_script.id,
+                    evaluator_id=second_evaluator.id,
+                    active=True,
+                )
+                db.add_all([
+                    identity_mapping,
+                    second_identity_mapping,
+                    allocation,
+                    second_allocation,
+                ])
                 db.commit()
 
                 script_id = script.id
+                second_script_id = second_script.id
                 question_id = question.id
                 allocation_id = allocation.id
+                second_allocation_id = second_allocation.id
                 administrator_token = api_module.create_token(administrator)
 
             static_server = subprocess.Popen(
@@ -310,7 +366,8 @@ def main() -> None:
                 try:
                     page = browser.new_page()
                     page.set_default_timeout(15000)
-                    page.on("pageerror", lambda error: print(f"Browser page error: {error}"))
+                    browser_errors: list[str] = []
+                    page.on("pageerror", lambda error: browser_errors.append(str(error)))
                     api_paths: list[str] = []
                     otp_responses: list[dict] = []
 
@@ -341,11 +398,14 @@ def main() -> None:
                         f"{otp_request_response.value.text()}"
                     )
                     page.locator('input[inputmode="numeric"]').wait_for()
-                    assert set(otp_codes) == {"email", "phone"}, (
+                    assert {
+                        f"{EMAIL}:email",
+                        f"{PHONE}:phone",
+                    }.issubset(otp_codes), (
                         f"Both synthetic OTP deliveries must be captured; captured channels: {sorted(otp_codes)}."
                     )
 
-                    page.locator('input[inputmode="numeric"]').fill(otp_codes["email"])
+                    page.locator('input[inputmode="numeric"]').fill(otp_codes[f"{EMAIL}:email"])
                     page.get_by_role("button", name="Verify email").click()
                     page.get_by_text(
                         "Email verified. Now verify your registered mobile number."
@@ -357,7 +417,7 @@ def main() -> None:
                         lambda response: response.url == API_URL + "/evaluator/scripts"
                         and response.request.method == "GET"
                     ) as scripts_response:
-                        page.locator('input[inputmode="numeric"]').fill(otp_codes["phone"])
+                        page.locator('input[inputmode="numeric"]').fill(otp_codes[f"{PHONE}:phone"])
                         page.get_by_role("button", name="Verify mobile").click()
 
                     assert otp_responses[-1]["both_channels_verified"] is True
@@ -370,6 +430,302 @@ def main() -> None:
                     serialized_scripts = json.dumps(scripts_payload)
                     assert CANDIDATE_NAME not in serialized_scripts
                     assert REGISTER_NUMBER not in serialized_scripts
+
+                    # Authenticate a second evaluator through the real two-channel
+                    # OTP contract so two independent PostgreSQL sessions can be
+                    # exercised concurrently without sharing a bearer identity.
+                    status, body, _ = api_request(
+                        "/auth/request-otp",
+                        method="POST",
+                        payload={"email": SECOND_EMAIL},
+                    )
+                    assert status == 200, f"Second evaluator OTP request failed: HTTP {status} {body!r}"
+                    status, body, _ = api_request(
+                        "/auth/verify-otp",
+                        method="POST",
+                        payload={
+                            "email": SECOND_EMAIL,
+                            "channel": "email",
+                            "code": otp_codes[f"{SECOND_EMAIL}:email"],
+                        },
+                    )
+                    assert status == 200
+                    second_email_result = json.loads(body)
+                    assert second_email_result["both_channels_verified"] is False
+                    assert "access_token" not in second_email_result
+                    status, body, _ = api_request(
+                        "/auth/verify-otp",
+                        method="POST",
+                        payload={
+                            "email": SECOND_EMAIL,
+                            "channel": "phone",
+                            "code": otp_codes[f"{SECOND_PHONE}:phone"],
+                        },
+                    )
+                    assert status == 200
+                    second_phone_result = json.loads(body)
+                    assert second_phone_result["both_channels_verified"] is True
+                    assert second_phone_result["token_type"] == "bearer"
+                    second_evaluator_token = second_phone_result["access_token"]
+                    assert second_evaluator_token
+
+                    # Two authenticated evaluator sessions concurrently see only
+                    # their own allocations and can retrieve their own S3 objects.
+                    with ThreadPoolExecutor(max_workers=4) as executor:
+                        first_list_future = executor.submit(
+                            api_request, "/evaluator/scripts", token=evaluator_token
+                        )
+                        second_list_future = executor.submit(
+                            api_request, "/evaluator/scripts", token=second_evaluator_token
+                        )
+                        first_pdf_future = executor.submit(
+                            api_request, f"/evaluator/scripts/{script_id}/pdf", token=evaluator_token
+                        )
+                        second_pdf_future = executor.submit(
+                            api_request, f"/evaluator/scripts/{second_script_id}/pdf",
+                            token=second_evaluator_token,
+                        )
+                        first_list_result = first_list_future.result(timeout=10)
+                        second_list_result = second_list_future.result(timeout=10)
+                        first_pdf_result = first_pdf_future.result(timeout=10)
+                        second_pdf_result = second_pdf_future.result(timeout=10)
+
+                    assert first_list_result[0] == 200
+                    assert [item["script_id"] for item in json.loads(first_list_result[1])] == [script_id]
+                    assert second_list_result[0] == 200
+                    assert [item["script_id"] for item in json.loads(second_list_result[1])] == [second_script_id]
+                    assert first_pdf_result[0] == 200
+                    assert hashlib.sha256(first_pdf_result[1]).hexdigest() == expected_digest
+                    assert second_pdf_result[0] == 200
+                    assert hashlib.sha256(second_pdf_result[1]).hexdigest() == expected_digest
+                    status, _, _ = api_request(
+                        f"/evaluator/scripts/{second_script_id}/pdf", token=evaluator_token
+                    )
+                    assert status == 404, "First evaluator must not retrieve the second evaluator's script."
+                    status, _, _ = api_request(
+                        f"/evaluator/scripts/{script_id}/pdf", token=second_evaluator_token
+                    )
+                    assert status == 404, "Second evaluator must not retrieve the first evaluator's script."
+
+                    # Start with independent drafts, then race two updates to the
+                    # same evaluation. Allocation and evaluation row locks must
+                    # serialize writes without duplicate question-mark rows.
+                    first_draft_payload = {
+                        "script_id": script_id,
+                        "marks": [{"question_id": question_id, "marks": 8.0, "remark": "", "private_note": ""}],
+                    }
+                    second_draft_payload = {
+                        "script_id": second_script_id,
+                        "marks": [{"question_id": question_id, "marks": 7.0, "remark": "", "private_note": ""}],
+                    }
+                    with ThreadPoolExecutor(max_workers=2) as executor:
+                        first_draft_future = executor.submit(
+                            api_request, "/evaluations", method="POST",
+                            payload=first_draft_payload, token=evaluator_token,
+                        )
+                        second_draft_future = executor.submit(
+                            api_request, "/evaluations", method="POST",
+                            payload=second_draft_payload, token=second_evaluator_token,
+                        )
+                        first_draft_result = first_draft_future.result(timeout=10)
+                        second_draft_result = second_draft_future.result(timeout=10)
+                    assert first_draft_result[0] == 200
+                    assert second_draft_result[0] == 200
+                    second_evaluation_id = json.loads(second_draft_result[1])["id"]
+
+                    update_barrier = threading.Barrier(2)
+
+                    def update_second_draft(mark_value: float):
+                        update_barrier.wait(timeout=5)
+                        return api_request(
+                            "/evaluations",
+                            method="POST",
+                            payload={
+                                "script_id": second_script_id,
+                                "marks": [{
+                                    "question_id": question_id,
+                                    "marks": mark_value,
+                                    "remark": "",
+                                    "private_note": "",
+                                }],
+                            },
+                            token=second_evaluator_token,
+                        )
+
+                    with ThreadPoolExecutor(max_workers=2) as executor:
+                        update_one = executor.submit(update_second_draft, 7.25)
+                        update_two = executor.submit(update_second_draft, 7.50)
+                        update_results = [update_one.result(timeout=10), update_two.result(timeout=10)]
+                    assert [result[0] for result in update_results] == [200, 200]
+                    status, body, _ = api_request(
+                        f"/evaluator/scripts/{second_script_id}/evaluation",
+                        token=second_evaluator_token,
+                    )
+                    assert status == 200
+                    saved_marks = json.loads(body)["marks"]
+                    assert len(saved_marks) == 1
+                    assert Decimal(saved_marks[0]["marks"]) in {Decimal("7.25"), Decimal("7.50")}
+
+                    # Race a final draft update against submission. The update
+                    # may win (200) or observe the committed submission (409),
+                    # but submission must always hash the exact persisted marks.
+                    submit_barrier = threading.Barrier(2)
+
+                    def race_second_save():
+                        submit_barrier.wait(timeout=5)
+                        return api_request(
+                            "/evaluations",
+                            method="POST",
+                            payload={
+                                "script_id": second_script_id,
+                                "marks": [{
+                                    "question_id": question_id,
+                                    "marks": 7.75,
+                                    "remark": "",
+                                    "private_note": "",
+                                }],
+                            },
+                            token=second_evaluator_token,
+                        )
+
+                    def race_second_submit():
+                        submit_barrier.wait(timeout=5)
+                        return api_request(
+                            f"/evaluations/{second_evaluation_id}/submit",
+                            method="POST",
+                            token=second_evaluator_token,
+                        )
+
+                    with ThreadPoolExecutor(max_workers=2) as executor:
+                        save_future = executor.submit(race_second_save)
+                        submit_future = executor.submit(race_second_submit)
+                        save_result = save_future.result(timeout=10)
+                        submit_result = submit_future.result(timeout=10)
+
+                    assert save_result[0] in {200, 409}, (
+                        f"Concurrent save returned unexpected HTTP {save_result[0]}: {save_result[1]!r}"
+                    )
+                    assert submit_result[0] == 200, (
+                        f"Concurrent submit failed: HTTP {submit_result[0]} {submit_result[1]!r}"
+                    )
+                    second_submission = json.loads(submit_result[1])
+                    assert second_submission["status"] == "SUBMITTED"
+                    assert len(second_submission["content_sha256"]) == 64
+
+                    # Recompute the submission digest from committed PostgreSQL
+                    # rows, not from the request payload, to prove that the
+                    # immutable hash matches the persisted question marks.
+                    with FixtureSessionLocal() as db:
+                        persisted_evaluation = db.get(Evaluation, second_evaluation_id)
+                        persisted_question = db.get(Question, question_id)
+                        persisted_marks = db.query(QuestionMark).filter(
+                            QuestionMark.evaluation_id == second_evaluation_id
+                        ).all()
+                        assert persisted_evaluation is not None
+                        assert persisted_evaluation.status.value == "SUBMITTED"
+                        assert persisted_question is not None
+                        assert len(persisted_marks) == 1
+                        persisted_mark = persisted_marks[0]
+                        persisted_total = Decimal(str(persisted_mark.marks))
+                        persisted_payload = [{
+                            "question_id": persisted_question.id,
+                            "marks": str(persisted_mark.marks),
+                            "remark": persisted_mark.remark,
+                            "private_note": persisted_mark.private_note,
+                        }]
+                        persisted_digest = hashlib.sha256(json.dumps({
+                            "script_id": persisted_evaluation.script_id,
+                            "evaluator_id": persisted_evaluation.evaluator_id,
+                            "version": persisted_evaluation.version,
+                            "total": str(persisted_total),
+                            "marks": persisted_payload,
+                        }, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+                        assert persisted_evaluation.content_hash == persisted_digest
+                        assert second_submission["content_sha256"] == persisted_digest
+                        assert persisted_evaluation.total_marks == persisted_total
+
+                    status, _, _ = api_request(
+                        "/evaluations",
+                        method="POST",
+                        payload=second_draft_payload,
+                        token=second_evaluator_token,
+                    )
+                    assert status == 409, "A submitted evaluation must reject later draft writes."
+
+                    # Hold a real S3 read after the allocation row is locked,
+                    # then prove a concurrent administrator revocation is
+                    # blocked by PostgreSQL until the PDF response completes.
+                    original_get_object = api_module.get_object
+                    pdf_read_started = threading.Event()
+                    release_pdf_read = threading.Event()
+
+                    def delayed_second_object_read(key: str) -> bytes:
+                        if key == second_object_key:
+                            pdf_read_started.set()
+                            if not release_pdf_read.wait(timeout=8):
+                                raise RuntimeError("Timed out waiting to release the synthetic PDF read.")
+                        return original_get_object(key)
+
+                    api_module.get_object = delayed_second_object_read
+                    second_pdf_path = f"/evaluator/scripts/{second_script_id}/pdf"
+                    try:
+                        with ThreadPoolExecutor(max_workers=2) as executor:
+                            pdf_future = executor.submit(
+                                api_request, second_pdf_path, token=second_evaluator_token
+                            )
+                            assert pdf_read_started.wait(timeout=5), (
+                                "The second evaluator did not reach the delayed S3 read."
+                            )
+                            revoke_future = executor.submit(
+                                api_request,
+                                f"/allocations/{second_allocation_id}/revoke",
+                                method="POST",
+                                token=administrator_token,
+                            )
+                            deadline = time.monotonic() + 5
+                            revocation_waiting_on_lock = False
+                            while time.monotonic() < deadline:
+                                with fixture_engine.connect() as connection:
+                                    revocation_waiting_on_lock = connection.execute(text("""
+                                        SELECT EXISTS (
+                                            SELECT 1
+                                            FROM pg_stat_activity
+                                            WHERE usename = 'sdvs_app'
+                                              AND state = 'active'
+                                              AND wait_event_type = 'Lock'
+                                              AND query ILIKE '%allocations%'
+                                        )
+                                    """)).scalar_one()
+                                if revocation_waiting_on_lock or revoke_future.done():
+                                    break
+                                time.sleep(0.05)
+                            assert revocation_waiting_on_lock and not revoke_future.done(), (
+                                "PostgreSQL did not show the revocation transaction waiting for "
+                                "the in-flight evaluator allocation lock."
+                            )
+                            release_pdf_read.set()
+                            second_pdf_during_revoke = pdf_future.result(timeout=10)
+                            second_revoke_result = revoke_future.result(timeout=10)
+                    finally:
+                        release_pdf_read.set()
+                        api_module.get_object = original_get_object
+
+                    assert second_pdf_during_revoke[0] == 200
+                    assert hashlib.sha256(second_pdf_during_revoke[1]).hexdigest() == expected_digest
+                    assert second_revoke_result[0] == 200
+                    assert json.loads(second_revoke_result[1])["revoked_count"] == 1
+                    status, body, _ = api_request(
+                        "/evaluator/scripts", token=second_evaluator_token
+                    )
+                    assert status == 200 and json.loads(body) == []
+                    status, _, _ = api_request(second_pdf_path, token=second_evaluator_token)
+                    assert status == 404
+                    print(
+                        "Concurrent PostgreSQL evaluator sessions passed: isolated script lists, "
+                        "parallel S3 reads, serialized same-evaluation draft updates, save/submit "
+                        "race with persisted SHA-256 verification, and revocation blocked until "
+                        "the in-flight private PDF read completed."
+                    )
 
                     page.get_by_role("heading", name="Examination dashboard").wait_for()
                     body_text = page.locator("body").inner_text()
@@ -485,6 +841,7 @@ def main() -> None:
                         }
                     assert "EVALUATION_SUBMITTED" in actions
                     assert "SCRIPT_ALLOCATION_REVOKED" in actions
+                    assert not browser_errors, f"Browser JavaScript errors: {browser_errors}"
 
                     print(
                         "Connected Chromium/FastAPI/S3 workflow passed: two-channel OTP, "
@@ -506,6 +863,7 @@ def main() -> None:
                     static_server.wait(timeout=5)
             try:
                 s3_client.delete_object(Bucket=BUCKET, Key=object_key)
+                s3_client.delete_object(Bucket=BUCKET, Key=second_object_key)
                 if bucket_created:
                     s3_client.delete_bucket(Bucket=BUCKET)
             except Exception:
