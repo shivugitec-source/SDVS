@@ -2,11 +2,11 @@ import hashlib, json, secrets, io, hmac, re
 from pathlib import Path
 from datetime import datetime, timezone
 from decimal import Decimal
-from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
-from sqlalchemy import select, func, text, update
+from sqlalchemy import select, func, text, update, or_
 from pypdf import PdfReader, PdfWriter
 from .db import engine, get_db, SessionLocal
 from .models import *
@@ -85,10 +85,16 @@ def admin_dashboard(db: Session = Depends(get_db), user: User = Depends(require_
             "pending": max(0, len(scripts) - (evaluated or 0)), "active_evaluators": active}
 
 @app.get("/admin/scripts")
-def admin_scripts(db: Session = Depends(get_db), user: User = Depends(require_roles("SUPER_ADMIN"))):
-    """List anonymous scripts and active evaluator assignments for this institution."""
-    rows = db.execute(
-        select(EvaluationScript, Subject, Allocation, User, UserProfile)
+def admin_scripts(
+    limit: int = Query(25, ge=1, le=100),
+    offset: int = Query(0, ge=0, le=100000),
+    search: str | None = Query(None, max_length=80),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles("SUPER_ADMIN")),
+):
+    """Return a bounded, institution-scoped page of anonymous scripts and active assignments."""
+    filtered = (
+        select(EvaluationScript.id)
         .join(Subject, Subject.id == EvaluationScript.subject_id)
         .outerjoin(
             Allocation,
@@ -97,27 +103,73 @@ def admin_scripts(db: Session = Depends(get_db), user: User = Depends(require_ro
         .outerjoin(User, User.id == Allocation.evaluator_id)
         .outerjoin(UserProfile, UserProfile.user_id == User.id)
         .where(EvaluationScript.institution_id == user.institution_id)
-        .order_by(EvaluationScript.anonymous_code, Allocation.assigned_at)
+    )
+    term = (search or "").strip()
+    if term:
+        pattern = f"%{term}%"
+        filtered = filtered.where(
+            or_(
+                EvaluationScript.anonymous_code.ilike(pattern),
+                Subject.code.ilike(pattern),
+                Subject.name.ilike(pattern),
+                UserProfile.full_name.ilike(pattern),
+                User.username.ilike(pattern),
+            )
+        )
+
+    total = db.scalar(
+        select(func.count()).select_from(filtered.distinct().subquery())
+    ) or 0
+    page_ids = db.scalars(
+        filtered.distinct()
+        .order_by(EvaluationScript.id)
+        .offset(offset)
+        .limit(limit)
     ).all()
 
     scripts = {}
-    for script, subject, allocation, evaluator, profile in rows:
-        item = scripts.setdefault(script.id, {
-            "script_id": script.id,
-            "anonymous_code": script.anonymous_code,
-            "subject_name": subject.name,
-            "page_count": script.page_count,
-            "status": script.status,
-            "allocations": [],
-        })
-        if allocation and evaluator:
-            item["allocations"].append({
-                "allocation_id": allocation.id,
-                "evaluator_id": evaluator.id,
-                "evaluator_name": profile.full_name if profile else evaluator.username,
-                "assigned_at": allocation.assigned_at.isoformat() if allocation.assigned_at else None,
+    if page_ids:
+        rows = db.execute(
+            select(EvaluationScript, Subject, Allocation, User, UserProfile)
+            .join(Subject, Subject.id == EvaluationScript.subject_id)
+            .outerjoin(
+                Allocation,
+                (Allocation.script_id == EvaluationScript.id) & Allocation.active.is_(True),
+            )
+            .outerjoin(User, User.id == Allocation.evaluator_id)
+            .outerjoin(UserProfile, UserProfile.user_id == User.id)
+            .where(
+                EvaluationScript.institution_id == user.institution_id,
+                EvaluationScript.id.in_(page_ids),
+            )
+            .order_by(EvaluationScript.id, Allocation.assigned_at)
+        ).all()
+
+        for script, subject, allocation, evaluator, profile in rows:
+            item = scripts.setdefault(script.id, {
+                "script_id": script.id,
+                "anonymous_code": script.anonymous_code,
+                "subject_name": subject.name,
+                "page_count": script.page_count,
+                "status": script.status,
+                "allocations": [],
             })
-    return list(scripts.values())
+            if allocation and evaluator:
+                item["allocations"].append({
+                    "allocation_id": allocation.id,
+                    "evaluator_id": evaluator.id,
+                    "evaluator_name": profile.full_name if profile else evaluator.username,
+                    "assigned_at": allocation.assigned_at.isoformat() if allocation.assigned_at else None,
+                })
+
+    items = list(scripts.values())
+    return {
+        "items": items,
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "has_more": offset + len(items) < total,
+    }
 
 
 @app.post("/examinations")
