@@ -244,6 +244,9 @@ def main() -> None:
                 page.get_by_role("button", name="Send verification codes").click()
                 page.locator('input[inputmode="numeric"]').fill("135790")
                 page.get_by_role("button", name="Verify email").click()
+                page.get_by_text(
+                    "Email verified. Now verify your registered mobile number."
+                ).wait_for()
                 page.locator('input[inputmode="numeric"]').fill("246801")
                 page.get_by_role("button", name="Verify mobile").click()
 
@@ -306,6 +309,9 @@ def main() -> None:
                 denied_page.get_by_role("button", name="Send verification codes").click()
                 denied_page.locator('input[inputmode="numeric"]').fill("135790")
                 denied_page.get_by_role("button", name="Verify email").click()
+                denied_page.get_by_text(
+                    "Email verified. Now verify your registered mobile number."
+                ).wait_for()
                 denied_page.locator('input[inputmode="numeric"]').fill("246801")
                 denied_page.get_by_role("button", name="Verify mobile").click()
                 denied_page.get_by_text("This account is not authorized for evaluator access.").wait_for()
