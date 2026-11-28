@@ -1993,6 +1993,8 @@ class AdminAuthorizationTests(unittest.TestCase):
                 headers={**headers, "Content-Type": "application/json"},
             )
             self.assertEqual(non_finite_subject.status_code, 422, non_finite_subject.text)
+            self.assertEqual(non_finite_subject.json()["detail"][0]["type"], "finite_number")
+            self.assertNotIn('"input"', json.dumps(non_finite_subject.json()))
 
             subject_response = self.client.post(
                 f"/examinations/{created_exam_id}/subjects",
