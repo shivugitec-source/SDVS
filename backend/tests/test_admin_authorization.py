@@ -1989,8 +1989,8 @@ class AdminAuthorizationTests(unittest.TestCase):
 
             non_finite_subject = self.client.post(
                 f"/examinations/{created_exam_id}/subjects",
-                json={"code": f"INF-{suffix}", "name": "Invalid non-finite subject", "max_marks": float("inf")},
-                headers=headers,
+                content=f'{{"code":"INF-{suffix}","name":"Invalid non-finite subject","max_marks":1e309}}',
+                headers={**headers, "Content-Type": "application/json"},
             )
             self.assertEqual(non_finite_subject.status_code, 422, non_finite_subject.text)
 
