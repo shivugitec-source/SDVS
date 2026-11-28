@@ -631,3 +631,30 @@ test("Render blueprint requires manual deployment and disables bootstrap by defa
   assert.match(renderBlueprint, /restricted sdvs_app connection string/i);
   assert.doesNotMatch(renderBlueprint, /shivugitec@gmail\.com|Shivanand/);
 });
+
+
+test("Master Admin examination setup uses institution-scoped examination and subject APIs", () => {
+  assert.match(adminHtml, /data-tab="examinations"/);
+  assert.match(adminHtml, /id="examSelect"/);
+  assert.match(adminHtml, /id="subjectSelect"/);
+  assert.match(adminHtml, /id="questionNumber"/);
+  assert.match(adminHtml, /loadExaminations\(preselectId=''/);
+  assert.match(adminHtml, /call\('\/examinations\?'/);
+  assert.match(adminHtml, /call\('\/examinations\/'\+encodeURIComponent\(examId\)\+'\/subjects/);
+  assert.match(adminHtml, /call\('\/subjects\/'\+encodeURIComponent\(subjectId\)\+'\/questions'/);
+  assert.match(backendMain, /@app\.get\("\/examinations"\)/);
+  assert.match(backendMain, /@app\.get\("\/examinations\/\{exam_id\}\/subjects"\)/);
+  assert.match(backendMain, /require_roles\("SUPER_ADMIN", "EXAM_CONTROLLER"\)/);
+});
+
+test("Master Admin PDF intake uses multipart FormData and requires a redaction acknowledgement", () => {
+  assert.match(adminHtml, /opts\.body instanceof FormData/);
+  assert.match(adminHtml, /form\.append\('candidate_name'/);
+  assert.match(adminHtml, /form\.append\('register_number'/);
+  assert.match(adminHtml, /form\.append\('file',file\)/);
+  assert.match(adminHtml, /call\('\/scripts\/upload'/);
+  assert.match(adminHtml, /uploadRedacted/);
+  assert.match(adminHtml, /does not automatically redact names, register numbers or handwriting/i);
+  assert.match(backendMain, /candidate_name: str = Form\(\.\.\.\)/);
+  assert.match(backendMain, /register_number: str = Form\(\.\.\.\)/);
+});
