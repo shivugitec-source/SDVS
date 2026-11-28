@@ -1951,6 +1951,110 @@ class AdminAuthorizationTests(unittest.TestCase):
             ],
         )
 
+    def test_examinations_and_subjects_are_paginated_and_institution_scoped(self):
+        suffix = uuid.uuid4().hex[:8]
+        headers = {"Authorization": f"Bearer {self.master_token}"}
+        created_exam_id = None
+        created_subject_id = None
+        outside_exam_id = None
+        outside_subject_id = None
+        try:
+            with self.SessionLocal() as db:
+                other_institution_id = db.get(User, self.other_master_id).institution_id
+                outside_exam = Examination(
+                    institution_id=other_institution_id,
+                    name=f"Outside SDVS Exam {suffix}",
+                    academic_year="2026-27",
+                )
+                db.add(outside_exam)
+                db.flush()
+                outside_exam_id = outside_exam.id
+                outside_subject = Subject(
+                    examination_id=outside_exam.id,
+                    code=f"OUT-{suffix}",
+                    name="Outside subject",
+                    max_marks=100,
+                )
+                db.add(outside_subject)
+                db.commit()
+                outside_subject_id = outside_subject.id
+
+            created = self.client.post(
+                "/examinations",
+                json={"name": f"SDVS Examination {suffix}", "academic_year": "2026-27"},
+                headers=headers,
+            )
+            self.assertEqual(created.status_code, 200, created.text)
+            created_exam_id = created.json()["id"]
+
+            subject_response = self.client.post(
+                f"/examinations/{created_exam_id}/subjects",
+                json={"code": f"SUB-{suffix}", "name": "Fictional Mathematics", "max_marks": 100},
+                headers=headers,
+            )
+            self.assertEqual(subject_response.status_code, 200, subject_response.text)
+            created_subject_id = subject_response.json()["id"]
+
+            question_response = self.client.post(
+                f"/subjects/{created_subject_id}/questions",
+                json={"question_number": "Q1", "max_marks": 10, "rubric": "Synthetic rubric"},
+                headers=headers,
+            )
+            self.assertEqual(question_response.status_code, 200, question_response.text)
+
+            exam_page = self.client.get(
+                "/examinations",
+                params={"search": suffix, "limit": 1, "offset": 0},
+                headers=headers,
+            )
+            self.assertEqual(exam_page.status_code, 200, exam_page.text)
+            exam_payload = exam_page.json()
+            self.assertEqual(exam_payload["total"], 1)
+            self.assertEqual(len(exam_payload["items"]), 1)
+            self.assertEqual(exam_payload["items"][0]["id"], created_exam_id)
+            self.assertEqual(exam_payload["items"][0]["subject_count"], 1)
+            self.assertFalse(exam_payload["has_more"])
+
+            subject_page = self.client.get(
+                f"/examinations/{created_exam_id}/subjects",
+                params={"limit": 1, "offset": 0},
+                headers=headers,
+            )
+            self.assertEqual(subject_page.status_code, 200, subject_page.text)
+            subject_payload = subject_page.json()
+            self.assertEqual(subject_payload["total"], 1)
+            self.assertEqual(subject_payload["items"][0]["id"], created_subject_id)
+            self.assertEqual(subject_payload["items"][0]["question_count"], 1)
+
+            outside_subjects = self.client.get(
+                f"/examinations/{outside_exam_id}/subjects",
+                headers=headers,
+            )
+            self.assertEqual(outside_subjects.status_code, 404)
+
+            evaluator_denied = self.client.get(
+                "/examinations",
+                headers={"Authorization": f"Bearer {self.evaluator_token}"},
+            )
+            self.assertEqual(evaluator_denied.status_code, 403)
+            evaluator_subject_denied = self.client.get(
+                f"/examinations/{created_exam_id}/subjects",
+                headers={"Authorization": f"Bearer {self.evaluator_token}"},
+            )
+            self.assertEqual(evaluator_subject_denied.status_code, 403)
+        finally:
+            exam_ids = [value for value in (created_exam_id, outside_exam_id) if value]
+            subject_ids = [value for value in (created_subject_id, outside_subject_id) if value]
+            with self.SessionLocal() as db:
+                if subject_ids:
+                    db.query(AuditEvent).filter(AuditEvent.entity_id.in_(subject_ids)).delete(synchronize_session=False)
+                    db.query(Question).filter(Question.subject_id.in_(subject_ids)).delete(synchronize_session=False)
+                    db.query(Subject).filter(Subject.id.in_(subject_ids)).delete(synchronize_session=False)
+                if exam_ids:
+                    db.query(AuditEvent).filter(AuditEvent.entity_id.in_(exam_ids)).delete(synchronize_session=False)
+                    db.query(Examination).filter(Examination.id.in_(exam_ids)).delete(synchronize_session=False)
+                db.commit()
+
     def _create_upload_subject(self):
         suffix = uuid.uuid4().hex
         with self.SessionLocal() as db:
