@@ -2,9 +2,10 @@ import hashlib, json, secrets, io, hmac, re
 from pathlib import Path
 from datetime import datetime, timezone
 from decimal import Decimal
-from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form, Query
+from fastapi import FastAPI, Depends, HTTPException, UploadFile, File, Form, Query, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.orm import Session
 from sqlalchemy import select, func, text, update, or_
 from pypdf import PdfReader, PdfWriter
@@ -20,6 +21,18 @@ from .storage import put_object, get_object, check_storage, r2_enabled
 app = FastAPI(title="Shivashirwad Digital Valuation System API", version="0.2.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_origin_regex=r"https://shivugitec-source\.github\.io", allow_credentials=False,
                    allow_methods=["GET", "POST", "PATCH", "OPTIONS"], allow_headers=["Authorization", "Content-Type"])
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    # Never echo submitted values into validation responses. Besides protecting
+    # personal data, this keeps non-finite JSON numbers from breaking JSON encoding.
+    safe_errors = [
+        {key: value for key, value in error.items() if key not in {"input", "ctx"}}
+        for error in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": safe_errors})
+
 
 @app.on_event("startup")
 def startup():
