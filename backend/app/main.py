@@ -84,6 +84,42 @@ def admin_dashboard(db: Session = Depends(get_db), user: User = Depends(require_
     return {"total_scripts": len(scripts), "evaluated": evaluated or 0,
             "pending": max(0, len(scripts) - (evaluated or 0)), "active_evaluators": active}
 
+@app.get("/admin/scripts")
+def admin_scripts(db: Session = Depends(get_db), user: User = Depends(require_roles("SUPER_ADMIN"))):
+    """List anonymous scripts and active evaluator assignments for this institution."""
+    rows = db.execute(
+        select(EvaluationScript, Subject, Allocation, User, UserProfile)
+        .join(Subject, Subject.id == EvaluationScript.subject_id)
+        .outerjoin(
+            Allocation,
+            (Allocation.script_id == EvaluationScript.id) & Allocation.active.is_(True),
+        )
+        .outerjoin(User, User.id == Allocation.evaluator_id)
+        .outerjoin(UserProfile, UserProfile.user_id == User.id)
+        .where(EvaluationScript.institution_id == user.institution_id)
+        .order_by(EvaluationScript.anonymous_code, Allocation.assigned_at)
+    ).all()
+
+    scripts = {}
+    for script, subject, allocation, evaluator, profile in rows:
+        item = scripts.setdefault(script.id, {
+            "script_id": script.id,
+            "anonymous_code": script.anonymous_code,
+            "subject_name": subject.name,
+            "page_count": script.page_count,
+            "status": script.status,
+            "allocations": [],
+        })
+        if allocation and evaluator:
+            item["allocations"].append({
+                "allocation_id": allocation.id,
+                "evaluator_id": evaluator.id,
+                "evaluator_name": profile.full_name if profile else evaluator.username,
+                "assigned_at": allocation.assigned_at.isoformat() if allocation.assigned_at else None,
+            })
+    return list(scripts.values())
+
+
 @app.post("/examinations")
 def create_exam(body: ExamIn, db: Session = Depends(get_db), user: User = Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER"))):
     obj = Examination(institution_id=user.institution_id, name=body.name, academic_year=body.academic_year)
