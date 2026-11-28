@@ -660,12 +660,11 @@ def main() -> None:
                     release_pdf_read = threading.Event()
 
                     def delayed_second_object_read(key: str) -> bytes:
-                        content = original_get_object(key)
                         if key == second_object_key:
                             pdf_read_started.set()
                             if not release_pdf_read.wait(timeout=8):
                                 raise RuntimeError("Timed out waiting to release the synthetic PDF read.")
-                        return content
+                        return original_get_object(key)
 
                     api_module.get_object = delayed_second_object_read
                     second_pdf_path = f"/evaluator/scripts/{second_script_id}/pdf"
