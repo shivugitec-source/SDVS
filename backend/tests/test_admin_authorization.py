@@ -1327,6 +1327,80 @@ class AdminAuthorizationTests(unittest.TestCase):
         )
         self.assertNotIn(self.other_master_id, returned_ids)
 
+    def test_admin_dashboard_excludes_submissions_from_another_institution(self):
+        fixture = self._create_evaluation_assignment()
+        foreign_evaluator_id = None
+        foreign_evaluation_id = None
+        try:
+            with self.SessionLocal() as db:
+                other_institution_id = db.get(User, self.other_master_id).institution_id
+                foreign_evaluator = User(
+                    institution_id=other_institution_id,
+                    username=f"foreign-evaluator-{uuid.uuid4().hex}@example.test",
+                    password_hash="not-used-by-this-test",
+                    role=Role.EVALUATOR,
+                )
+                db.add(foreign_evaluator)
+                db.flush()
+                foreign_evaluation = Evaluation(
+                    script_id=fixture["script_id"],
+                    evaluator_id=foreign_evaluator.id,
+                    status=Status.SUBMITTED,
+                    total_marks=10,
+                    content_hash="f" * 64,
+                )
+                db.add(foreign_evaluation)
+                db.commit()
+                foreign_evaluator_id = foreign_evaluator.id
+                foreign_evaluation_id = foreign_evaluation.id
+
+            response = self.client.get(
+                "/admin/dashboard",
+                headers={"Authorization": f"Bearer {self.master_token}"},
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual(response.json()["total_scripts"], 1)
+            self.assertEqual(response.json()["evaluated"], 0)
+            self.assertEqual(response.json()["pending"], 1)
+        finally:
+            with self.SessionLocal() as db:
+                if foreign_evaluation_id:
+                    db.query(Evaluation).filter_by(id=foreign_evaluation_id).delete(
+                        synchronize_session=False
+                    )
+                if foreign_evaluator_id:
+                    db.query(User).filter_by(id=foreign_evaluator_id).delete(
+                        synchronize_session=False
+                    )
+                db.query(QuestionMark).filter_by(
+                    evaluation_id=fixture["evaluation_id"]
+                ).delete(synchronize_session=False)
+                db.query(Evaluation).filter_by(
+                    id=fixture["evaluation_id"]
+                ).delete(synchronize_session=False)
+                db.query(Allocation).filter_by(
+                    id=fixture["allocation_id"]
+                ).delete(synchronize_session=False)
+                script = db.get(EvaluationScript, fixture["script_id"])
+                subject_id = script.subject_id if script else None
+                subject = db.get(Subject, subject_id) if subject_id else None
+                exam_id = subject.examination_id if subject else None
+                db.query(EvaluationScript).filter_by(
+                    id=fixture["script_id"]
+                ).delete(synchronize_session=False)
+                if subject_id:
+                    db.query(Question).filter_by(subject_id=subject_id).delete(
+                        synchronize_session=False
+                    )
+                    db.query(Subject).filter_by(id=subject_id).delete(
+                        synchronize_session=False
+                    )
+                if exam_id:
+                    db.query(Examination).filter_by(id=exam_id).delete(
+                        synchronize_session=False
+                    )
+                db.commit()
+
     def test_database_role_overrides_an_elevated_token_role_claim(self):
         forged_claims = {
             "sub": self.evaluator_id,
