@@ -16,7 +16,6 @@ const tenantIntegrityReport = await readFile(new URL("../backend/scripts/report_
 const tenantMigrationVerification = await readFile(new URL("../backend/scripts/verify_tenant_integrity_migration.py", import.meta.url), "utf8");
 const migrationVerification = await readFile(new URL("../backend/scripts/verify_migrations.py", import.meta.url), "utf8");
 const schemaGuard = await readFile(new URL("../backend/app/schema.py", import.meta.url), "utf8");
-const backendWorkflow = await readFile(new URL("../.github/workflows/backend-ci.yml", import.meta.url), "utf8");
 const validator = html.match(/function hasInvalidMarks\(list\)\s*\{[^\n]*\}/);
 assert.ok(validator, "Question mark validation helper is missing.");
 
