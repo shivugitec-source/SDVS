@@ -301,6 +301,16 @@ def main() -> int:
 
         _expect_immutable_rejection(session, "UPDATE question_marks SET marks = 6 WHERE id = :id", {"id": mark.id})
         _expect_immutable_rejection(session, "DELETE FROM question_marks WHERE id = :id", {"id": mark.id})
+        _expect_immutable_rejection(
+            session,
+            "INSERT INTO question_marks (id, evaluation_id, question_id, marks, remark, private_note) "
+            "VALUES (:id, :evaluation_id, :question_id, 1, NULL, NULL)",
+            {
+                "id": str(uuid.uuid4()),
+                "evaluation_id": evaluation.id,
+                "question_id": question_extra.id,
+            },
+        )
         _expect_immutable_rejection(session, "UPDATE evaluations SET total_marks = 6 WHERE id = :id", {"id": evaluation.id})
         _expect_immutable_rejection(session, "DELETE FROM evaluations WHERE id = :id", {"id": evaluation.id})
 
