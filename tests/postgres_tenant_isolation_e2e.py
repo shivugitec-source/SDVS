@@ -2,8 +2,8 @@
 """PostgreSQL/FastAPI tenant-isolation regression using synthetic institutions only.
 
 The API uses the restricted sdvs_app role. A separate fixture administrator seeds
-valid and deliberately inconsistent cross-institution rows so every API boundary
-must fail closed rather than relying on route-created data being well formed.
+valid rows in two institutions; application routes must still reject foreign IDs.
+Directly inconsistent legacy rows are covered by the migration preflight tests.
 """
 from __future__ import annotations
 
@@ -215,25 +215,7 @@ def main() -> None:
                 pdf_sha256="b" * 64,
                 page_count=1,
             )
-            # These deliberately inconsistent rows simulate legacy/imported data:
-            # the script's institution disagrees with its subject's parent exam.
-            corrupt_script_a = EvaluationScript(
-                institution_id=institution_a.id,
-                subject_id=subject_b.id,
-                anonymous_code=f"A-CORRUPT-{suffix}",
-                object_key=f"tenant-isolation/{suffix}/a-corrupt.pdf",
-                pdf_sha256="c" * 64,
-                page_count=1,
-            )
-            corrupt_script_b = EvaluationScript(
-                institution_id=institution_b.id,
-                subject_id=subject_a.id,
-                anonymous_code=f"B-CORRUPT-{suffix}",
-                object_key=f"tenant-isolation/{suffix}/b-corrupt.pdf",
-                pdf_sha256="d" * 64,
-                page_count=1,
-            )
-            db.add_all([script_a, script_b, corrupt_script_a, corrupt_script_b])
+            db.add_all([script_a, script_b])
             db.flush()
 
             allocation_a = Allocation(
@@ -246,36 +228,9 @@ def main() -> None:
                 evaluator_id=evaluator_b.id,
                 active=True,
             )
-            corrupt_allocation_a = Allocation(
-                script_id=corrupt_script_a.id,
-                evaluator_id=evaluator_a.id,
-                active=True,
-            )
-            corrupt_allocation_b = Allocation(
-                script_id=corrupt_script_b.id,
-                evaluator_id=evaluator_b.id,
-                active=True,
-            )
-            # These deliberately invalid allocations must never disclose the
-            # foreign evaluator's profile through the owning institution's UI.
-            foreign_allocation_a = Allocation(
+            evaluation_a = Evaluation(
                 script_id=script_a.id,
-                evaluator_id=evaluator_b.id,
-                active=True,
-            )
-            foreign_allocation_b = Allocation(
-                script_id=script_b.id,
                 evaluator_id=evaluator_a.id,
-                active=True,
-            )
-            evaluation_corrupt_a = Evaluation(
-                script_id=corrupt_script_a.id,
-                evaluator_id=evaluator_a.id,
-                status=Status.DRAFT,
-            )
-            evaluation_corrupt_b = Evaluation(
-                script_id=corrupt_script_b.id,
-                evaluator_id=evaluator_b.id,
                 status=Status.DRAFT,
             )
             evaluation_b = Evaluation(
@@ -283,17 +238,7 @@ def main() -> None:
                 evaluator_id=evaluator_b.id,
                 status=Status.DRAFT,
             )
-            db.add_all([
-                allocation_a,
-                allocation_b,
-                corrupt_allocation_a,
-                corrupt_allocation_b,
-                foreign_allocation_a,
-                foreign_allocation_b,
-                evaluation_corrupt_a,
-                evaluation_corrupt_b,
-                evaluation_b,
-            ])
+            db.add_all([allocation_a, allocation_b, evaluation_a, evaluation_b])
             db.commit()
 
             fixture_ids = {
@@ -302,25 +247,9 @@ def main() -> None:
                 "exams": [exam_a.id, exam_b.id],
                 "subjects": [subject_a.id, subject_b.id],
                 "questions": [question_a.id, question_b.id],
-                "scripts": [
-                    script_a.id,
-                    script_b.id,
-                    corrupt_script_a.id,
-                    corrupt_script_b.id,
-                ],
-                "allocations": [
-                    allocation_a.id,
-                    allocation_b.id,
-                    corrupt_allocation_a.id,
-                    corrupt_allocation_b.id,
-                    foreign_allocation_a.id,
-                    foreign_allocation_b.id,
-                ],
-                "evaluations": [
-                    evaluation_corrupt_a.id,
-                    evaluation_corrupt_b.id,
-                    evaluation_b.id,
-                ],
+                "scripts": [script_a.id, script_b.id],
+                "allocations": [allocation_a.id, allocation_b.id],
+                "evaluations": [evaluation_a.id, evaluation_b.id],
             }
             ids = {
                 "admin_a": admin_a.id,
@@ -333,12 +262,9 @@ def main() -> None:
                 "subject_b": subject_b.id,
                 "script_a": script_a.id,
                 "script_b": script_b.id,
-                "corrupt_script_a": corrupt_script_a.id,
-                "corrupt_script_b": corrupt_script_b.id,
                 "allocation_a": allocation_a.id,
                 "allocation_b": allocation_b.id,
-                "evaluation_corrupt_a": evaluation_corrupt_a.id,
-                "evaluation_corrupt_b": evaluation_corrupt_b.id,
+                "evaluation_a": evaluation_a.id,
                 "evaluation_b": evaluation_b.id,
                 "evaluator_a_name": f"Tenant A Evaluator {suffix}",
                 "evaluator_b_name": f"Tenant B Evaluator {suffix}",
@@ -430,32 +356,26 @@ def main() -> None:
             expect(dashboard, 200, "institution-scoped dashboard")
             assert dashboard.json()["total_scripts"] == 1, dashboard.json()
 
-        # Evaluator lists and every script-bound read/write route reject both
-        # foreign scripts and same-institution scripts whose subject hierarchy
-        # points into another institution.
-        for token_headers, own_script, foreign_script, corrupt_script, own_corrupt_evaluation, foreign_evaluation in [
+        # Evaluator lists and script-bound routes reject valid foreign scripts.
+        for token_headers, own_script, foreign_script, foreign_evaluation in [
             (
                 evaluator_a_headers,
                 ids["script_a"],
                 ids["script_b"],
-                ids["corrupt_script_a"],
-                ids["evaluation_corrupt_a"],
                 ids["evaluation_b"],
             ),
             (
                 evaluator_b_headers,
                 ids["script_b"],
                 ids["script_a"],
-                ids["corrupt_script_b"],
-                ids["evaluation_corrupt_b"],
-                ids["evaluation_corrupt_a"],
+                ids["evaluation_a"],
             ),
         ]:
             listing = client.get("/evaluator/scripts", headers=token_headers)
             expect(listing, 200, "evaluator script list")
             assert [item["script_id"] for item in listing.json()] == [own_script]
 
-            for script_id in (foreign_script, corrupt_script):
+            for script_id in (foreign_script,):
                 expect(
                     client.get(f"/evaluator/scripts/{script_id}/questions", headers=token_headers),
                     404,
@@ -484,17 +404,9 @@ def main() -> None:
                 404,
                 "cross-institution submission",
             )
-            expect(
-                client.post(
-                    f"/evaluations/{own_corrupt_evaluation}/submit",
-                    headers=token_headers,
-                ),
-                404,
-                "submission for a script with a foreign subject hierarchy",
-            )
-
-        # Private storage must not be touched for a foreign or hierarchy-corrupt
-        # script: authorization fails before an object key is resolved.
+        
+        # Private storage must not be touched for a foreign script:
+        # authorization fails before an object key is resolved.
         original_get_object = api_module.get_object
         storage_reads: list[str] = []
 
@@ -505,8 +417,8 @@ def main() -> None:
         api_module.get_object = forbidden_object_read
         try:
             for token_headers, script_ids in [
-                (evaluator_a_headers, [ids["script_b"], ids["corrupt_script_a"]]),
-                (evaluator_b_headers, [ids["script_a"], ids["corrupt_script_b"]]),
+                (evaluator_a_headers, [ids["script_b"]]),
+                (evaluator_b_headers, [ids["script_a"]]),
             ]:
                 for script_id in script_ids:
                     expect(
@@ -603,16 +515,6 @@ def main() -> None:
         expect(
             client.post(
                 "/allocations",
-                json={"script_id": ids["corrupt_script_a"], "evaluator_id": ids["evaluator_a"]},
-                headers=admin_a_headers,
-            ),
-            404,
-            "assigning a hierarchy-corrupt script",
-        )
-
-        expect(
-            client.post(
-                "/allocations",
                 json={"script_id": ids["script_a"], "evaluator_id": ids["evaluator_b"]},
                 headers=admin_b_headers,
             ),
@@ -627,15 +529,6 @@ def main() -> None:
             ),
             400,
             "tenant B assigning a tenant A evaluator",
-        )
-        expect(
-            client.post(
-                "/allocations",
-                json={"script_id": ids["corrupt_script_b"], "evaluator_id": ids["evaluator_b"]},
-                headers=admin_b_headers,
-            ),
-            404,
-            "tenant B assigning a hierarchy-corrupt script",
         )
         expect(
             client.post(
@@ -658,8 +551,9 @@ def main() -> None:
         print(
             "PostgreSQL tenant-isolation workflow passed: symmetric institution-scoped "
             "admin/evaluator lists, dashboard counts, cross-tenant CRUD denial, "
-            "foreign-evaluator redaction, hierarchy-corrupt script rejection, "
-            "and zero unauthorized private-storage reads."
+            "foreign-evaluator redaction, foreign CRUD denial, "
+            "and zero unauthorized private-storage reads. Database-level "
+            "inconsistent-row rejection is verified by the migration tests."
         )
     finally:
         client.close()
