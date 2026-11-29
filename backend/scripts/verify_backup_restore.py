@@ -336,6 +336,37 @@ def _verify_restored_database(database_url: str, ids: dict[str, str]) -> dict[st
             }:
                 raise AssertionError(f"Restored table ownership is incorrect: {owners!r}")
 
+            mark = connection.execute(
+                text(
+                    "SELECT marks, remark, private_note FROM question_marks WHERE id = :id"
+                ),
+                {"id": ids["mark_id"]},
+            ).one()
+            if Decimal(mark[0]) != Decimal("1.25") or mark[1:] != (
+                "Synthetic backup mark",
+                "Synthetic private note",
+            ):
+                raise AssertionError(f"Restored valuation mark content changed: {mark!r}")
+
+            challenge = connection.execute(
+                text(
+                    "SELECT channel, code_hash, attempts, consumed "
+                    "FROM otp_challenges WHERE id = :id"
+                ),
+                {"id": ids["otp_id"]},
+            ).one()
+            if challenge != ("email", "a" * 64, 0, False):
+                raise AssertionError(f"Restored OTP challenge state changed: {challenge!r}")
+
+            profile = connection.execute(
+                text(
+                    "SELECT full_name, email, phone FROM user_profiles WHERE id = :id"
+                ),
+                {"id": ids["profile_id"]},
+            ).one()
+            if profile[0] != "Synthetic Backup Evaluator" or not profile[1].endswith("@example.invalid") or not profile[2].startswith("+91"):
+                raise AssertionError(f"Restored evaluator profile content changed: {profile!r}")
+
         return {
             "revision": revision,
             "fixture_rows": restored_rows,
@@ -461,21 +492,25 @@ def main() -> int:
         print(json.dumps(report, indent=2))
         return 0
     finally:
-        if target_created:
-            _docker_exec(
-                container_id,
-                postgres_password,
-                "dropdb",
-                "--if-exists",
-                "--force",
-                "--no-password",
-                "-U",
-                "postgres",
-                restore_database,
-            )
-        if ids is not None:
-            _cleanup_fixture(fixture_engine, ids)
-        fixture_engine.dispose()
+        try:
+            if target_created:
+                _docker_exec(
+                    container_id,
+                    postgres_password,
+                    "dropdb",
+                    "--if-exists",
+                    "--force",
+                    "--no-password",
+                    "-U",
+                    "postgres",
+                    restore_database,
+                )
+        finally:
+            try:
+                if ids is not None:
+                    _cleanup_fixture(fixture_engine, ids)
+            finally:
+                fixture_engine.dispose()
 
 
 if __name__ == "__main__":
