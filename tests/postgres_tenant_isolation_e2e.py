@@ -336,6 +336,8 @@ def main() -> None:
                     evaluation_corrupt_a.id,
                     evaluation_corrupt_b.id,
                     evaluation_b.id,
+                    foreign_evaluation_a.id,
+                    foreign_evaluation_b.id,
                 ],
             }
             ids = {
