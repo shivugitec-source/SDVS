@@ -261,6 +261,65 @@ def main() -> int:
         session.add_all([mark, identity_mapping, audit_event])
         session.flush()
 
+        _expect_unique_allocation_rejection(
+            session,
+            Allocation(script_id=script.id, evaluator_id=evaluator.id, active=True),
+        )
+        inactive_allocations = [
+            Allocation(script_id=script.id, evaluator_id=evaluator.id, active=False),
+            Allocation(script_id=script.id, evaluator_id=evaluator.id, active=False),
+        ]
+        session.add_all(inactive_allocations)
+        session.flush()
+        try:
+            with session.begin_nested():
+                session.execute(
+                    text("UPDATE allocations SET active = TRUE WHERE id = :id"),
+                    {"id": inactive_allocations[0].id},
+                )
+        except IntegrityError:
+            pass
+        else:
+            raise AssertionError("The active-allocation unique index allowed reactivation of a duplicate.")
+        session.execute(
+            text("UPDATE allocations SET active = FALSE WHERE id = :id"),
+            {"id": allocation.id},
+        )
+        session.execute(
+            text("UPDATE allocations SET active = TRUE WHERE id = :id"),
+            {"id": inactive_allocations[0].id},
+        )
+        active_count = session.execute(
+            text(
+                "SELECT count(*) FROM allocations "
+                "WHERE script_id = :script_id AND evaluator_id = :evaluator_id AND active IS TRUE"
+            ),
+            {"script_id": script.id, "evaluator_id": evaluator.id},
+        ).scalar_one()
+        if active_count != 1:
+            raise AssertionError("Active-allocation index did not preserve exactly one active row.")
+
+        _expect_immutable_rejection(session, "UPDATE question_marks SET marks = 6 WHERE id = :id", {"id": mark.id})
+        _expect_immutable_rejection(session, "DELETE FROM question_marks WHERE id = :id", {"id": mark.id})
+        _expect_immutable_rejection(session, "UPDATE evaluations SET total_marks = 6 WHERE id = :id", {"id": evaluation.id})
+        _expect_immutable_rejection(session, "DELETE FROM evaluations WHERE id = :id", {"id": evaluation.id})
+
+        draft_evaluation = Evaluation(
+            script_id=script.id,
+            evaluator_id=evaluator.id,
+            status=Status.DRAFT,
+            total_marks=5,
+        )
+        session.add(draft_evaluation)
+        session.flush()
+        _expect_tenant_insert_rejection(
+            session,
+            QuestionMark(evaluation_id=draft_evaluation.id, question_id=question_b.id, marks=1),
+            "question mark referencing another institution's subject",
+        )
+        draft_mark = QuestionMark(evaluation_id=draft_evaluation.id, question_id=question.id, marks=5)
+        session.add(draft_mark)
+        session.flush()
         # Database triggers reject cross-institution relationships even when
         # rows are inserted directly by a privileged migration/maintenance role.
         _expect_tenant_insert_rejection(
@@ -365,65 +424,6 @@ def main() -> int:
             "audit event institution reassignment",
         )
 
-        _expect_unique_allocation_rejection(
-            session,
-            Allocation(script_id=script.id, evaluator_id=evaluator.id, active=True),
-        )
-        inactive_allocations = [
-            Allocation(script_id=script.id, evaluator_id=evaluator.id, active=False),
-            Allocation(script_id=script.id, evaluator_id=evaluator.id, active=False),
-        ]
-        session.add_all(inactive_allocations)
-        session.flush()
-        try:
-            with session.begin_nested():
-                session.execute(
-                    text("UPDATE allocations SET active = TRUE WHERE id = :id"),
-                    {"id": inactive_allocations[0].id},
-                )
-        except IntegrityError:
-            pass
-        else:
-            raise AssertionError("The active-allocation unique index allowed reactivation of a duplicate.")
-        session.execute(
-            text("UPDATE allocations SET active = FALSE WHERE id = :id"),
-            {"id": allocation.id},
-        )
-        session.execute(
-            text("UPDATE allocations SET active = TRUE WHERE id = :id"),
-            {"id": inactive_allocations[0].id},
-        )
-        active_count = session.execute(
-            text(
-                "SELECT count(*) FROM allocations "
-                "WHERE script_id = :script_id AND evaluator_id = :evaluator_id AND active IS TRUE"
-            ),
-            {"script_id": script.id, "evaluator_id": evaluator.id},
-        ).scalar_one()
-        if active_count != 1:
-            raise AssertionError("Active-allocation index did not preserve exactly one active row.")
-
-        _expect_immutable_rejection(session, "UPDATE question_marks SET marks = 6 WHERE id = :id", {"id": mark.id})
-        _expect_immutable_rejection(session, "DELETE FROM question_marks WHERE id = :id", {"id": mark.id})
-        _expect_immutable_rejection(session, "UPDATE evaluations SET total_marks = 6 WHERE id = :id", {"id": evaluation.id})
-        _expect_immutable_rejection(session, "DELETE FROM evaluations WHERE id = :id", {"id": evaluation.id})
-
-        draft_evaluation = Evaluation(
-            script_id=script.id,
-            evaluator_id=evaluator.id,
-            status=Status.DRAFT,
-            total_marks=5,
-        )
-        session.add(draft_evaluation)
-        session.flush()
-        _expect_tenant_insert_rejection(
-            session,
-            QuestionMark(evaluation_id=draft_evaluation.id, question_id=question_b.id, marks=1),
-            "question mark referencing another institution's subject",
-        )
-        draft_mark = QuestionMark(evaluation_id=draft_evaluation.id, question_id=question.id, marks=5)
-        session.add(draft_mark)
-        session.flush()
         session.execute(text("DELETE FROM question_marks WHERE id = :id"), {"id": draft_mark.id})
         session.execute(text("DELETE FROM evaluations WHERE id = :id"), {"id": draft_evaluation.id})
         session.rollback()
