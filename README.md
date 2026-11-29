@@ -43,7 +43,7 @@ The API container does not receive the bootstrap or migrator passwords. The migr
 
 ## Database migrations and PostgreSQL roles
 
-PostgreSQL schema changes are versioned with Alembic. Revision 0001 creates the initial relational schema; revision 0002 installs valuation immutability triggers; revision 0003 installs database guards for user identity, credentials, roles, and profile contact fields; revision 0004 adds a partial unique index allowing at most one active allocation per script/evaluator pair while retaining inactive history. Migration 0004 fails closed if duplicate active pairs already exist and does not rewrite allocation data.
+PostgreSQL schema changes are versioned with Alembic. Revision 0001 creates the initial relational schema; revision 0002 installs valuation immutability triggers; revision 0003 installs database guards for user identity, credentials, roles, and profile contact fields; revision 0004 adds a partial unique index allowing at most one active allocation per script/evaluator pair while retaining inactive history; revision 0005 installs tenant-integrity triggers for scripts, allocations, evaluations, identity mappings, question marks, and audit events, and makes tenant-defining parent references immutable. Revision 0004 fails closed if duplicate active pairs already exist. Revision 0005 runs a six-category legacy-data preflight and fails closed without rewriting rows when tenant inconsistencies remain.
 
 ### Separate database roles
 
@@ -53,7 +53,7 @@ PostgreSQL schema changes are versioned with Alembic. Revision 0001 creates the 
 | `sdvs_migrator` | Alembic migration identity and schema owner | Non-superuser DDL on the SDVS `public` schema |
 | `sdvs_app` | FastAPI runtime identity | Required application DML; no schema DDL or trigger administration |
 
-The `provision` service executes `backend/sql/provision_roles.sql` as the bootstrap administrator. It creates or updates the two service roles, removes role memberships, transfers existing SDVS objects in the dedicated `public` schema to `sdvs_migrator`, and configures grants/default privileges. Review this script before using it against a database that contains non-SDVS objects. The manual SQL companion `backend/sql/immutability_postgres.sql` contains the valuation immutability triggers and user/profile identity guards; Alembic remains the authoritative versioned deployment path. The active-allocation unique index is installed by Alembic revision 0004.
+The `provision` service executes `backend/sql/provision_roles.sql` as the bootstrap administrator. It creates or updates the two service roles, removes role memberships, transfers existing SDVS objects in the dedicated `public` schema to `sdvs_migrator`, and configures grants/default privileges. Review this script before using it against a database that contains non-SDVS objects. The manual SQL companion `backend/sql/immutability_postgres.sql` contains the valuation immutability triggers and user/profile identity guards; Alembic remains the authoritative versioned deployment path. Revision 0004 installs the active-allocation unique index. Revision 0005 installs the tenant-integrity triggers and immutable tenant-parent guards; `python scripts/report_tenant_integrity.py` is a read-only preflight for legacy data.
 
 After every migration, `backend/migrations/env.py` grants runtime DML to `sdvs_app` and reapplies sensitive-table restrictions:
 
@@ -63,7 +63,7 @@ After every migration, `backend/migrations/env.py` grants runtime DML to `sdvs_a
 - `alembic_version` is readable by the API but cannot be modified by it.
 - The runtime role cannot create schema objects, own application tables, or disable valuation triggers.
 
-Alembic refuses to run unless connected as the non-superuser `sdvs_migrator` schema owner. PostgreSQL API startup refuses to run unless connected as the restricted `sdvs_app` role and verifies the expected grants, enabled immutability/identity triggers, and the active-allocation unique index.
+Alembic refuses to run unless connected as the non-superuser `sdvs_migrator` schema owner. PostgreSQL API startup refuses to run unless connected as the restricted `sdvs_app` role and verifies the expected grants, current Alembic head, enabled valuation/identity/tenant-integrity triggers, and the active-allocation unique index.
 
 ### Fresh Compose database
 
@@ -97,21 +97,21 @@ Revoke each affected script/evaluator pair through the authorized `POST /allocat
 6. Run `docker compose run --rm migrate alembic stamp 0001_initial`, then apply all remaining revisions with `docker compose run --rm migrate alembic upgrade head`.
 7. Start the application: `docker compose up --build`.
 
-Migration 0004 repeats the duplicate check and fails closed without modifying allocation rows. If the parity check reports any difference, stop. Do not stamp the database to hide drift; prepare and review a data-preserving forward migration for that schema first.
+Migration 0004 repeats the duplicate check and fails closed without modifying allocation rows. Migration 0005 repeats the six-category tenant-integrity preflight inside its transaction and aborts without changing legacy rows or advancing the revision if violations remain. If the schema-parity or tenant-integrity check reports any difference, stop. Do not stamp the database to hide drift; prepare and review a data-preserving forward migration for that schema first.
 
 ### Production migration procedure
 
 Provision the roles as a controlled database-administration step. Run `alembic upgrade head` with `DATABASE_URL` set to the `sdvs_migrator` connection, then run `python scripts/verify_runtime_privileges.py` with `DATABASE_URL` set to `sdvs_app`. The API must receive only the runtime connection string; never inject bootstrap or migration credentials into the API process.
 
-SQLite remains a local-development-only path and may create its schema from ORM metadata, including the partial active-allocation unique index. PostgreSQL API startup does not call `Base.metadata.create_all`; it requires the current Alembic head and validates the runtime role, enabled security triggers, and active-allocation unique index.
+SQLite remains a local-development-only path and may create its schema from ORM metadata, including the partial active-allocation unique index. PostgreSQL API startup does not call `Base.metadata.create_all`; it requires the current Alembic head and validates the runtime role, enabled valuation/identity/tenant-integrity triggers, and active-allocation unique index.
 
 The initial revision's downgrade drops SDVS tables and is destructive. CI exercises downgrade only against its disposable PostgreSQL service; do not use `alembic downgrade base` as a production rollback procedure. Production requires a separately reviewed backup/restore and forward-migration plan.
 
 ## Security and production-readiness notice
 
-This is a development MVP scaffold, not a production-certified examination system. Do not use real candidate data until institutional identity and MFA review, private encrypted object storage, upload malware scanning, audit archival, privacy/retention review, security testing, production database adoption, and disaster-recovery validation are complete. Versioned migrations and database-level valuation/identity protections exist in source and CI, but have not been adopted on an institutional database.
+This is a development MVP scaffold, not a production-certified examination system. Do not use real candidate data until institutional identity and MFA review, private encrypted object storage, upload malware scanning, audit archival, privacy/retention review, security testing, production database adoption, and disaster-recovery validation are complete. Five versioned migrations and database-level valuation, identity, and tenant-integrity protections exist in source and CI, but have not been adopted on an institutional database. CI also rehearses a synthetic PostgreSQL and private-object restore across separate disposable services on one runner; this is not production disaster-recovery certification and does not verify independent infrastructure, WAL/point-in-time recovery, or institutional recovery procedures.
 
-The current PDF storage adapter is local development storage. PDF metadata removal does not redact names or other identifiers visibly written on scanned pages. The sample dashboard must not be treated as live examination statistics until connected to an authorised deployment.
+Local development defaults to filesystem-backed PDF storage. An S3-compatible private-object adapter is implemented and exercised against disposable CI services, but no production Cloudflare R2 bucket or hosted API is configured. PDF metadata removal does not redact names or other identifiers visibly written on scanned pages. The sample dashboard must not be treated as live examination statistics until connected to an authorised deployment.
 
 ## Authentication and master administrator
 
