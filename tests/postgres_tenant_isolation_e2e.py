@@ -128,7 +128,7 @@ def main() -> None:
             db.add_all([admin_a, evaluator_a, admin_b, evaluator_b])
             db.flush()
 
-            digits = str(int(suffix[:10], 16)).zfill(10)
+            digits = str(int(suffix[:8], 16)).zfill(10)
             db.add_all([
                 UserProfile(
                     user_id=admin_a.id,
