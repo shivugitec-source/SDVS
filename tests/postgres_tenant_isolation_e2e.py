@@ -362,9 +362,23 @@ def main() -> None:
         evaluator_b_headers = headers(ids["evaluator_b_token"])
 
         # Administrator list/search/dashboard surfaces remain institution-scoped.
-        for token_headers, own_script, foreign_script, own_evaluator_name, foreign_evaluator_name in [
-            (admin_a_headers, ids["script_a"], ids["script_b"], ids["evaluator_a_name"], ids["evaluator_b_name"]),
-            (admin_b_headers, ids["script_b"], ids["script_a"], ids["evaluator_b_name"], ids["evaluator_a_name"]),
+        for token_headers, own_script, foreign_script, own_evaluator_name, foreign_evaluator_name, foreign_subject_name in [
+            (
+                admin_a_headers,
+                ids["script_a"],
+                ids["script_b"],
+                ids["evaluator_a_name"],
+                ids["evaluator_b_name"],
+                f"Tenant B Subject {suffix}",
+            ),
+            (
+                admin_b_headers,
+                ids["script_b"],
+                ids["script_a"],
+                ids["evaluator_b_name"],
+                ids["evaluator_a_name"],
+                f"Tenant A Subject {suffix}",
+            ),
         ]:
             scripts = client.get(
                 "/admin/scripts",
@@ -379,6 +393,21 @@ def main() -> None:
             own_item = script_payload["items"][0]
             assert [item["evaluator_name"] for item in own_item["allocations"]] == [own_evaluator_name]
             assert foreign_evaluator_name not in scripts.text
+            foreign_evaluator_search = client.get(
+                "/admin/scripts",
+                params={"search": foreign_evaluator_name, "limit": 100},
+                headers=token_headers,
+            )
+            expect(foreign_evaluator_search, 200, "foreign evaluator search")
+            assert foreign_evaluator_search.json()["total"] == 0
+
+            foreign_subject_search = client.get(
+                "/admin/scripts",
+                params={"search": foreign_subject_name, "limit": 100},
+                headers=token_headers,
+            )
+            expect(foreign_subject_search, 200, "foreign subject search")
+            assert foreign_subject_search.json()["total"] == 0
 
             users = client.get(
                 "/admin/users",
