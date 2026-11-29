@@ -794,3 +794,26 @@ test("PostgreSQL backup/restore rehearsal preserves migrations, triggers, data, 
   assert.ok(step.includes("DATABASE_URL:"));
   assert.ok(step.includes("python scripts/verify_backup_restore.py"));
 });
+
+
+test("recovery rehearsal restores PostgreSQL and private PDF objects across independent disposable services", async () => {
+  const recoveryScript = await readFile(
+    new URL("../backend/scripts/verify_backup_restore.py", import.meta.url),
+    "utf8"
+  );
+  const recoveryWorkflow = await readFile(
+    new URL("../.github/workflows/backend-ci.yml", import.meta.url),
+    "utf8"
+  );
+
+  assert.ok(recoveryScript.includes('"127.0.0.1::5432"'));
+  assert.match(recoveryScript, /pg_control_system\(\)/);
+  assert.match(recoveryScript, /independent_postgresql_cluster/);
+  assert.match(recoveryScript, /R2_RESTORE_ENDPOINT_URL/);
+  assert.match(recoveryScript, /independent_s3_service/);
+  assert.match(recoveryScript, /object_storage_restore/);
+  assert.match(recoveryScript, /database_pdf_sha256/);
+  assert.match(recoveryWorkflow, /Start isolated rclone S3-compatible restore service/);
+  assert.match(recoveryWorkflow, /R2_RESTORE_ENDPOINT_URL: http:\/\/127\.0\.0\.1:9001/);
+  assert.match(recoveryWorkflow, /docker rm --force sdvs-rclone-s3 sdvs-rclone-s3-restore/);
+});
