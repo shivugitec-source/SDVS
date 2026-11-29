@@ -418,6 +418,8 @@ def main() -> None:
             dashboard = client.get("/admin/dashboard", headers=token_headers)
             expect(dashboard, 200, "institution-scoped dashboard")
             assert dashboard.json()["total_scripts"] == 1, dashboard.json()
+            assert dashboard.json()["evaluated"] == 0, dashboard.json()
+            assert dashboard.json()["pending"] == 1, dashboard.json()
 
         # Evaluator lists and every script-bound read/write route reject both
         # foreign scripts and same-institution scripts whose subject hierarchy
