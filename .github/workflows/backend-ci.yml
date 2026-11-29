@@ -167,9 +167,10 @@ jobs:
           PY
           python scripts/check_schema_parity.py
           alembic stamp 0001_initial
-          alembic upgrade head
+          python scripts/verify_tenant_integrity_migration.py
           alembic current
           alembic check
+          python scripts/report_tenant_integrity.py
           python scripts/verify_migrations.py
       - name: Verify restricted PostgreSQL runtime privileges as sdvs_app
         working-directory: backend
