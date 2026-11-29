@@ -307,6 +307,8 @@ def main() -> None:
                 evaluation_corrupt_a,
                 evaluation_corrupt_b,
                 evaluation_b,
+                foreign_evaluation_a,
+                foreign_evaluation_b,
             ])
             db.commit()
 
