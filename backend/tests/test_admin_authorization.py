@@ -1332,6 +1332,13 @@ class AdminAuthorizationTests(unittest.TestCase):
         foreign_evaluator_id = None
         foreign_evaluation_id = None
         try:
+            baseline_response = self.client.get(
+                "/admin/dashboard",
+                headers={"Authorization": f"Bearer {self.master_token}"},
+            )
+            self.assertEqual(baseline_response.status_code, 200, baseline_response.text)
+            baseline = baseline_response.json()
+
             with self.SessionLocal() as db:
                 other_institution_id = db.get(User, self.other_master_id).institution_id
                 foreign_evaluator = User(
@@ -1359,9 +1366,10 @@ class AdminAuthorizationTests(unittest.TestCase):
                 headers={"Authorization": f"Bearer {self.master_token}"},
             )
             self.assertEqual(response.status_code, 200, response.text)
-            self.assertEqual(response.json()["total_scripts"], 1)
-            self.assertEqual(response.json()["evaluated"], 0)
-            self.assertEqual(response.json()["pending"], 1)
+            dashboard = response.json()
+            self.assertEqual(dashboard["total_scripts"], baseline["total_scripts"])
+            self.assertEqual(dashboard["evaluated"], baseline["evaluated"])
+            self.assertEqual(dashboard["pending"], baseline["pending"])
         finally:
             with self.SessionLocal() as db:
                 if foreign_evaluation_id:
