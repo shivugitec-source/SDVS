@@ -628,13 +628,19 @@ const renderBlueprint = await readFile(new URL("../render.yaml", import.meta.url
 
 test("deployment guide reflects the implemented PostgreSQL migration and role model", () => {
   assert.match(deploymentGuide, /does \*\*not\*\* currently have a verified hosted FastAPI deployment/i);
-  for (const revision of ["0001_initial", "0002_immutability", "0003_runtime_identity_guards", "0004_active_alloc_unique"]) {
+  for (const revision of ["0001_initial", "0002_immutability", "0003_runtime_identity_guards", "0004_active_alloc_unique", "0005_tenant_integrity"]) {
     assert.ok(deploymentGuide.includes(revision), `Deployment guide must document migration ${revision}.`);
   }
   assert.match(deploymentGuide, /sdvs_migrator/);
   assert.match(deploymentGuide, /sdvs_app/);
   assert.match(deploymentGuide, /check_schema_parity\.py/);
   assert.match(deploymentGuide, /verify_runtime_privileges\.py/);
+  assert.match(deploymentGuide, /connected browser workflow is also exercised against FastAPI, PostgreSQL, and private S3-compatible storage/i);
+  assert.match(deploymentGuide, /examination\/subject\/question setup, PDF intake, evaluator creation\/search, assignment, and revocation/i);
+  assert.match(deploymentGuide, /connected React evaluator workflow.*exercised in CI against synthetic FastAPI\/PostgreSQL\/S3 services/s);
+  assert.match(deploymentGuide, /separate connected Master Admin workflow covers examination setup, PDF intake, evaluator management, assignment, and revocation/i);
+  assert.doesNotMatch(deploymentGuide, /evaluation workspace is not yet a complete end-to-end institutional workflow/i);
+  assert.doesNotMatch(deploymentGuide, /console manages existing uploaded scripts; examination creation, subject\/question setup, and script upload remain separate API\/operator workflows/i);
   assert.match(deploymentGuide, /Do not create paid or external cloud resources.*without explicit project-owner approval/s);
   assert.doesNotMatch(deploymentGuide, /Base\.metadata\.create_all.*still used at startup/i);
   assert.doesNotMatch(deploymentGuide, /versioned database migrations must be added/i);
