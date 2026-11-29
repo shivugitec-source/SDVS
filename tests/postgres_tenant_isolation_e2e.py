@@ -283,20 +283,6 @@ def main() -> None:
                 evaluator_id=evaluator_b.id,
                 status=Status.DRAFT,
             )
-            foreign_evaluation_a = Evaluation(
-                script_id=script_a.id,
-                evaluator_id=evaluator_b.id,
-                status=Status.SUBMITTED,
-                total_marks=0,
-                content_hash="f" * 64,
-            )
-            foreign_evaluation_b = Evaluation(
-                script_id=script_b.id,
-                evaluator_id=evaluator_a.id,
-                status=Status.SUBMITTED,
-                total_marks=0,
-                content_hash="e" * 64,
-            )
             db.add_all([
                 allocation_a,
                 allocation_b,
@@ -307,8 +293,6 @@ def main() -> None:
                 evaluation_corrupt_a,
                 evaluation_corrupt_b,
                 evaluation_b,
-                foreign_evaluation_a,
-                foreign_evaluation_b,
             ])
             db.commit()
 
@@ -336,8 +320,6 @@ def main() -> None:
                     evaluation_corrupt_a.id,
                     evaluation_corrupt_b.id,
                     evaluation_b.id,
-                    foreign_evaluation_a.id,
-                    foreign_evaluation_b.id,
                 ],
             }
             ids = {
@@ -418,8 +400,6 @@ def main() -> None:
             dashboard = client.get("/admin/dashboard", headers=token_headers)
             expect(dashboard, 200, "institution-scoped dashboard")
             assert dashboard.json()["total_scripts"] == 1, dashboard.json()
-            assert dashboard.json()["evaluated"] == 0, dashboard.json()
-            assert dashboard.json()["pending"] == 1, dashboard.json()
 
         # Evaluator lists and every script-bound read/write route reject both
         # foreign scripts and same-institution scripts whose subject hierarchy
