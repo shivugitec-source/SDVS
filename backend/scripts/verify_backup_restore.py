@@ -467,8 +467,8 @@ def main() -> int:
             input_bytes=dump,
         )
 
-        restored_fixture_url = str(fixture_url.set(database=restore_database))
-        restored_runtime_url = str(runtime_url.set(database=restore_database))
+        restored_fixture_url = fixture_url.set(database=restore_database).render_as_string(hide_password=False)
+        restored_runtime_url = runtime_url.set(database=restore_database).render_as_string(hide_password=False)
         restored = _verify_restored_database(restored_fixture_url, ids)
 
         migration_output = _run_verifier("verify_migrations.py", restored_fixture_url, backend_dir)
