@@ -748,3 +748,19 @@ test("PostgreSQL prevents insertion of new marks after submission", () => {
   assert.match(migrationVerification, /INSERT INTO question_marks/);
   assert.match(migrationVerification, /immutable submitted marks/);
 });
+
+
+test("PostgreSQL tenant-trigger benchmark uses isolated fixture and restricted runtime roles", async () => {
+  const benchmark = await readFile(
+    new URL("../backend/scripts/benchmark_tenant_integrity.py", import.meta.url),
+    "utf8"
+  );
+  assert.match(backendWorkflow, /Benchmark PostgreSQL tenant-integrity triggers with restricted runtime role/);
+  assert.match(backendWorkflow, /FIXTURE_DATABASE_URL:/);
+  assert.ok(backendWorkflow.includes("python scripts/benchmark_tenant_integrity.py"));
+  assert.ok(benchmark.includes('runtime_url.username != "sdvs_app"'));
+  assert.ok(benchmark.includes('fixture_url.username != "sdvs_migrator"'));
+  assert.match(benchmark, /ThreadPoolExecutor/);
+  assert.match(benchmark, /Barrier/);
+  assert.match(benchmark, /CI-only microbenchmark; not a production capacity or SLO result/);
+});
