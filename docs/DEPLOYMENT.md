@@ -118,9 +118,11 @@ Do not run the normal migration service against an unversioned legacy database f
 
    ```sh
    alembic stamp 0001_initial
+   python scripts/report_tenant_integrity.py
    alembic upgrade head
    alembic current
    alembic check
+   python scripts/report_tenant_integrity.py
    python scripts/verify_migrations.py
    ```
 
