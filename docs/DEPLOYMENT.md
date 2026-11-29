@@ -11,7 +11,7 @@ Do not create paid or external cloud resources, deploy the API, or use real stud
 ## Current hosting boundaries
 
 - **GitHub Pages:** publishes the offline browser prototype and static Master Admin API client from `docs/`. The offline prototype uses fictional sample data and browser-local IndexedDB.
-- **React/Vite evaluator application:** `frontend/` is type-checked and built in CI. A successful build is not a hosted deployment. Its evaluation workspace is not yet a complete end-to-end institutional workflow against the API.
+- **React/Vite evaluator application:** `frontend/` is type-checked and built in CI. The connected browser workflow is also exercised against FastAPI, PostgreSQL, and private S3-compatible storage using synthetic accounts and data. This is CI integration evidence, not a hosted deployment or proof of production readiness.
 - **FastAPI API:** `backend/` contains authentication, authorization, valuation, PostgreSQL, and storage endpoints. No hosted API deployment is verified.
 - **PostgreSQL:** production schema changes use the versioned Alembic revisions `0001_initial`, `0002_immutability`, `0003_runtime_identity_guards`, `0004_active_alloc_unique`, and `0005_tenant_integrity`.
 - **Answer-script storage:** hosted deployments must use a private S3-compatible Cloudflare R2 bucket with `REQUIRE_R2=true`. Do not enable public bucket access or expose object URLs.
@@ -31,7 +31,7 @@ Master Admin user management uses the same SUPER_ADMIN-only endpoint, `GET /admi
 
 The Master Admin Examinations tab supports institution-scoped examination listing (GET /examinations), subject listing (GET /examinations/{exam_id}/subjects), examination and subject creation, question/rubric creation, and PDF intake through POST /scripts/upload. These APIs require SUPER_ADMIN or EXAM_CONTROLLER (question creation/listing also permits CHIEF_EXAMINER); the static Master Admin page itself is restricted to SUPER_ADMIN. The PDF intake stores candidate identity in the separate candidate/identity-mapping tables and returns only the anonymous script code, page count, and SHA-256. **The upload process does not redact PDF content.** Staff must remove candidate names, register numbers, and other identifying marks from the scanned PDF before upload; the browser checkbox is an operator acknowledgement, not a technical redaction control. Uploads require a configured private storage backend and must not be directed to public object storage.
 
-Assignment creation is idempotent for an existing active pair. PostgreSQL migration `0004_active_alloc_unique` enforces one active allocation per script/evaluator pair. Revocation is audited, institution-scoped, and serialized with in-flight evaluator operations. The console manages existing uploaded scripts; examination creation, subject/question setup, and script upload remain separate API/operator workflows.
+Assignment creation is idempotent for an existing active pair. PostgreSQL migration `0004_active_alloc_unique` enforces one active allocation per script/evaluator pair. Revocation is audited, institution-scoped, and serialized with in-flight evaluator operations. The connected Master Admin browser workflow is exercised in CI for examination/subject/question setup, PDF intake, evaluator creation/search, assignment, and revocation against disposable PostgreSQL and S3 services. These tests use synthetic data and do not make the static Pages client a hosted or operational institutional system.
 
 This page is still a static client. It requires a separately approved, reachable HTTPS API and configured OTP delivery. A Pages deployment does not deploy the API or make the connected workflow operational.
 
@@ -191,7 +191,7 @@ For hosted PDF storage:
 - Keep public bucket access disabled.
 - Do not rely on an ephemeral container filesystem for answer scripts.
 
-The API streams PDFs only after checking the authenticated evaluator's allocation. That backend control does not replace end-to-end testing of the evaluator workflow.
+The API streams PDFs only after checking the authenticated evaluator's allocation. CI exercises this path with synthetic data; it does not verify live OTP providers, production storage, or an institution-hosted environment.
 
 ### 7. Bootstrap the first SDVS administrator deliberately
 
@@ -229,7 +229,7 @@ After a separately approved deployment, verify at minimum:
 - User identity/role changes and audit-log mutation are denied to the runtime database role.
 - Audit retention, backup, restoration, incident response, and institutional data-retention rules are tested.
 
-The React evaluator workspace is not yet a complete end-to-end institutional workflow against the backend. Do not upload real student answer scripts or declare the system operational until that integration, role boundaries, privacy review, security testing, retention, and disaster recovery have been validated.
+The core React evaluator path—two-channel OTP, assigned scripts, private PDF retrieval, draft saving, immutable submission, and allocation revocation—is exercised in CI against synthetic FastAPI/PostgreSQL/S3 services. Real email/SMS provider delivery, production storage, institutional data, a hosted API, and complete operational acceptance have not been demonstrated. Do not upload real student answer scripts or declare the system operational until provider integration, institutional deployment, role boundaries, privacy review, security testing, retention, and disaster recovery have been validated.
 
 ## Deployment evidence
 
