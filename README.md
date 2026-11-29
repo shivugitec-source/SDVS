@@ -111,7 +111,7 @@ The initial revision's downgrade drops SDVS tables and is destructive. CI exerci
 
 This is a development MVP scaffold, not a production-certified examination system. Do not use real candidate data until institutional identity and MFA review, private encrypted object storage, upload malware scanning, audit archival, privacy/retention review, security testing, production database adoption, and disaster-recovery validation are complete. Five versioned migrations and database-level valuation, identity, and tenant-integrity protections exist in source and CI, but have not been adopted on an institutional database. CI also rehearses a synthetic PostgreSQL and private-object restore across separate disposable services on one runner; this is not production disaster-recovery certification and does not verify independent infrastructure, WAL/point-in-time recovery, or institutional recovery procedures.
 
-The current PDF storage adapter is local development storage. PDF metadata removal does not redact names or other identifiers visibly written on scanned pages. The sample dashboard must not be treated as live examination statistics until connected to an authorised deployment.
+Local development defaults to filesystem-backed PDF storage. An S3-compatible private-object adapter is implemented and exercised against disposable CI services, but no production Cloudflare R2 bucket or hosted API is configured. PDF metadata removal does not redact names or other identifiers visibly written on scanned pages. The sample dashboard must not be treated as live examination statistics until connected to an authorised deployment.
 
 ## Authentication and master administrator
 
