@@ -72,6 +72,20 @@ def audit(db, user, action, entity_type, entity_id, detail=None):
                       entity_type=entity_type, entity_id=entity_id,
                       detail=json.dumps(detail or {}, sort_keys=True)))
 
+
+def get_script_for_institution(db: Session, script_id: str, institution_id: str):
+    """Return a script only when its script, subject, and parent exam share one institution."""
+    return db.scalar(
+        select(EvaluationScript)
+        .join(Subject, Subject.id == EvaluationScript.subject_id)
+        .join(Examination, Examination.id == Subject.examination_id)
+        .where(
+            EvaluationScript.id == script_id,
+            EvaluationScript.institution_id == institution_id,
+            Examination.institution_id == institution_id,
+        )
+    )
+
 @app.get("/health")
 def health():
     try:
@@ -88,10 +102,25 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
 
 @app.get("/admin/dashboard")
 def admin_dashboard(db: Session = Depends(get_db), user: User = Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER"))):
-    scripts = db.scalars(select(EvaluationScript).where(EvaluationScript.institution_id == user.institution_id)).all()
+    scripts = db.scalars(
+        select(EvaluationScript)
+        .join(Subject, Subject.id == EvaluationScript.subject_id)
+        .join(Examination, Examination.id == Subject.examination_id)
+        .where(
+            EvaluationScript.institution_id == user.institution_id,
+            Examination.institution_id == user.institution_id,
+        )
+    ).all()
     ids = [s.id for s in scripts]
-    evaluated = db.scalar(select(func.count(Evaluation.id)).where(Evaluation.script_id.in_(ids),
-                       Evaluation.status == Status.SUBMITTED)) if ids else 0
+    evaluated = db.scalar(
+        select(func.count(Evaluation.id))
+        .join(User, User.id == Evaluation.evaluator_id)
+        .where(
+            Evaluation.script_id.in_(ids),
+            Evaluation.status == Status.SUBMITTED,
+            User.institution_id == user.institution_id,
+        )
+    ) if ids else 0
     active = db.scalar(select(func.count(User.id)).where(User.institution_id == user.institution_id,
                       User.role == Role.EVALUATOR, User.active == True)) or 0
     return {"total_scripts": len(scripts), "evaluated": evaluated or 0,
@@ -109,13 +138,21 @@ def admin_scripts(
     filtered = (
         select(EvaluationScript.id)
         .join(Subject, Subject.id == EvaluationScript.subject_id)
+        .join(Examination, Examination.id == Subject.examination_id)
         .outerjoin(
             Allocation,
             (Allocation.script_id == EvaluationScript.id) & Allocation.active.is_(True),
         )
-        .outerjoin(User, User.id == Allocation.evaluator_id)
+        .outerjoin(
+            User,
+            (User.id == Allocation.evaluator_id)
+            & (User.institution_id == user.institution_id),
+        )
         .outerjoin(UserProfile, UserProfile.user_id == User.id)
-        .where(EvaluationScript.institution_id == user.institution_id)
+        .where(
+            EvaluationScript.institution_id == user.institution_id,
+            Examination.institution_id == user.institution_id,
+        )
     )
     term = (search or "").strip()
     if term:
@@ -143,22 +180,28 @@ def admin_scripts(
     scripts = {}
     if page_ids:
         rows = db.execute(
-            select(EvaluationScript, Subject, Allocation, User, UserProfile)
+            select(EvaluationScript, Subject, Examination, Allocation, User, UserProfile)
             .join(Subject, Subject.id == EvaluationScript.subject_id)
+            .join(Examination, Examination.id == Subject.examination_id)
             .outerjoin(
                 Allocation,
                 (Allocation.script_id == EvaluationScript.id) & Allocation.active.is_(True),
             )
-            .outerjoin(User, User.id == Allocation.evaluator_id)
+            .outerjoin(
+                User,
+                (User.id == Allocation.evaluator_id)
+                & (User.institution_id == user.institution_id),
+            )
             .outerjoin(UserProfile, UserProfile.user_id == User.id)
             .where(
                 EvaluationScript.institution_id == user.institution_id,
+                Examination.institution_id == user.institution_id,
                 EvaluationScript.id.in_(page_ids),
             )
             .order_by(EvaluationScript.id, Allocation.assigned_at)
         ).all()
 
-        for script, subject, allocation, evaluator, profile in rows:
+        for script, subject, examination, allocation, evaluator, profile in rows:
             item = scripts.setdefault(script.id, {
                 "script_id": script.id,
                 "anonymous_code": script.anonymous_code,
@@ -455,8 +498,8 @@ def get_allocations_for_update(db: Session, script_id: str, evaluator_id: str):
 
 @app.post("/allocations")
 def allocate(body: AllocationIn, db: Session = Depends(get_db), user: User = Depends(require_roles("SUPER_ADMIN", "EXAM_CONTROLLER"))):
-    script = db.get(EvaluationScript, body.script_id)
-    if not script or script.institution_id != user.institution_id:
+    script = get_script_for_institution(db, body.script_id, user.institution_id)
+    if not script:
         raise HTTPException(404, "Script not found")
 
     # Allocation creation and revocation take the evaluator row lock first.
@@ -543,16 +586,17 @@ def my_scripts(db: Session = Depends(get_db), user: User = Depends(require_roles
     ).all()
     result = []
     for allocation in rows:
-        script = db.get(EvaluationScript, allocation.script_id)
-        if script and script.institution_id == user.institution_id:
+        script = get_script_for_institution(db, allocation.script_id, user.institution_id)
+        if script:
             subject = db.get(Subject, script.subject_id)
-            result.append({"script_id": script.id, "anonymous_code": script.anonymous_code, "subject_id": script.subject_id,
-                           "subject_name": subject.name, "page_count": script.page_count, "status": script.status})
+            if subject:
+                result.append({"script_id": script.id, "anonymous_code": script.anonymous_code, "subject_id": script.subject_id,
+                               "subject_name": subject.name, "page_count": script.page_count, "status": script.status})
     return result
 
 def assigned_script(script_id, user, db, *, lock_allocation=False):
-    script = db.get(EvaluationScript, script_id)
-    if not script or script.institution_id != user.institution_id:
+    script = get_script_for_institution(db, script_id, user.institution_id)
+    if not script:
         raise HTTPException(404, "Script not found")
     allocation_query = select(Allocation).where(
         Allocation.script_id == script.id,
