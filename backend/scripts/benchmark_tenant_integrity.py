@@ -34,6 +34,7 @@ from app.models import (
     Candidate,
     Evaluation,
     EvaluationScript,
+    Examination,
     IdentityMapping,
     Institution,
     Question,
@@ -371,7 +372,7 @@ def main() -> int:
             ).one()
             trigger_rows = connection.execute(
                 text(
-                    "SELECT tgname, tgenabled FROM pg_trigger "
+                    "SELECT tgname::text, tgenabled FROM pg_trigger "
                     "WHERE NOT tgisinternal AND tgname = ANY(:names)"
                 ),
                 {"names": list(EXPECTED_TRIGGERS)},
@@ -442,8 +443,9 @@ def main() -> int:
                 "latency": _stats(contention_samples),
                 "final_mark_valid": True,
             },
-            "persistent_benchmark_rows": 1,
-            "cleanup": "The one committed fixture graph is removed in finally; worker transactions are rolled back.",
+            "committed_fixture_graph_rows": 11,
+            "worker_transactions_rolled_back": True,
+            "cleanup": "All 11 committed fixture rows are removed in finally; worker transactions are rolled back.",
         }
         print(json.dumps(report, indent=2))
         return 0
