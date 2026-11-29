@@ -103,6 +103,11 @@ jobs:
           DATABASE_URL: postgresql+psycopg://sdvs_app:sdvs-app-browser-ci-only-0123456789@127.0.0.1:5432/sdvs_browser
           FIXTURE_DATABASE_URL: postgresql+psycopg://postgres:sdvs-browser-postgres-ci-only@127.0.0.1:5432/sdvs_browser
         run: python tests/browser_api_e2e.py
+      - name: Verify cross-institution isolation against PostgreSQL runtime role
+        env:
+          DATABASE_URL: postgresql+psycopg://sdvs_app:sdvs-app-browser-ci-only-0123456789@127.0.0.1:5432/sdvs_browser
+          FIXTURE_DATABASE_URL: postgresql+psycopg://postgres:sdvs-browser-postgres-ci-only@127.0.0.1:5432/sdvs_browser
+        run: python tests/postgres_tenant_isolation_e2e.py
       - name: Exercise connected Master Admin upload with PostgreSQL and S3
         env:
           DATABASE_URL: postgresql+psycopg://sdvs_app:sdvs-app-browser-ci-only-0123456789@127.0.0.1:5432/sdvs_browser
