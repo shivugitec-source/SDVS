@@ -637,7 +637,8 @@ test("deployment guide reflects the implemented PostgreSQL migration and role mo
   assert.match(deploymentGuide, /verify_runtime_privileges\.py/);
   assert.match(deploymentGuide, /connected browser workflow is also exercised against FastAPI, PostgreSQL, and private S3-compatible storage/i);
   assert.match(deploymentGuide, /examination\/subject\/question setup, PDF intake, evaluator creation\/search, assignment, and revocation/i);
-  assert.match(deploymentGuide, /core React evaluator path.*exercised in CI against synthetic FastAPI\/PostgreSQL\/S3 services/s);
+  assert.match(deploymentGuide, /connected React evaluator workflow.*exercised in CI against synthetic FastAPI\/PostgreSQL\/S3 services/s);
+  assert.match(deploymentGuide, /separate connected Master Admin workflow covers examination setup, PDF intake, evaluator management, assignment, and revocation/i);
   assert.doesNotMatch(deploymentGuide, /evaluation workspace is not yet a complete end-to-end institutional workflow/i);
   assert.doesNotMatch(deploymentGuide, /console manages existing uploaded scripts; examination creation, subject\/question setup, and script upload remain separate API\/operator workflows/i);
   assert.match(deploymentGuide, /Do not create paid or external cloud resources.*without explicit project-owner approval/s);
