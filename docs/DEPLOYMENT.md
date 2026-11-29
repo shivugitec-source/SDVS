@@ -13,7 +13,7 @@ Do not create paid or external cloud resources, deploy the API, or use real stud
 - **GitHub Pages:** publishes the offline browser prototype and static Master Admin API client from `docs/`. The offline prototype uses fictional sample data and browser-local IndexedDB.
 - **React/Vite evaluator application:** `frontend/` is type-checked and built in CI. A successful build is not a hosted deployment. Its evaluation workspace is not yet a complete end-to-end institutional workflow against the API.
 - **FastAPI API:** `backend/` contains authentication, authorization, valuation, PostgreSQL, and storage endpoints. No hosted API deployment is verified.
-- **PostgreSQL:** production schema changes use the versioned Alembic revisions `0001_initial`, `0002_immutability`, `0003_runtime_identity_guards`, and `0004_active_alloc_unique`.
+- **PostgreSQL:** production schema changes use the versioned Alembic revisions `0001_initial`, `0002_immutability`, `0003_runtime_identity_guards`, `0004_active_alloc_unique`, and `0005_tenant_integrity`.
 - **Answer-script storage:** hosted deployments must use a private S3-compatible Cloudflare R2 bucket with `REQUIRE_R2=true`. Do not enable public bucket access or expose object URLs.
 
 The static Pages prototype is not connected to institutional records. Do not enter real candidate details or upload real answer scripts to it.
@@ -81,10 +81,11 @@ export DATABASE_URL='postgresql+psycopg://sdvs_migrator:...@database-host:5432/s
 alembic upgrade head
 alembic current
 alembic check
+python scripts/report_tenant_integrity.py
 python scripts/verify_migrations.py
 ```
 
-The current head is `0004_active_alloc_unique`. The verification script checks valuation immutability, enabled trigger definitions, active-allocation uniqueness, and submitted-versus-draft mutation behaviour. Migration 0004 creates a partial unique index so each script/evaluator pair can have at most one active allocation while retaining inactive assignment history. It fails closed if duplicate active pairs already exist; it does not delete, deactivate, or rewrite any rows.
+The current head is `0005_tenant_integrity`. Migration 0004 creates a partial unique index so each script/evaluator pair can have at most one active allocation while retaining inactive assignment history. It fails closed if duplicate active pairs already exist; it does not delete, deactivate, or rewrite any rows. Migration 0005 adds PostgreSQL triggers for script/subject/examination consistency, allocation/evaluator consistency, evaluation/script/evaluator consistency, candidate/script identity mapping, question-mark subject ownership, and audit-actor institution ownership. It also makes tenant-defining parent references immutable. The submitted-mark trigger now covers INSERT, UPDATE, and DELETE and locks the parent evaluation row, closing the insert-after-submit gap.
 
 ### 3. Adopt an existing pre-Alembic database safely
 
@@ -125,6 +126,33 @@ Do not run the normal migration service against an unversioned legacy database f
 
 Migration 0004 repeats the duplicate check inside the migration and fails closed if a duplicate appears between the operator check and upgrade. It does not change existing allocation rows.
 
+### 4. Preflight institution integrity before migration 0005
+
+Migration 0005 does not repair legacy tenant inconsistencies automatically. Before upgrading an existing database, run the read-only report while connected as `sdvs_migrator` during a controlled maintenance window:
+
+```sh
+cd backend
+export DATABASE_URL='postgresql+psycopg://sdvs_migrator:...@database-host:5432/sdvs'
+python scripts/report_tenant_integrity.py
+```
+
+The report lists only affected record IDs and institution IDs for:
+
+- scripts whose institution differs from the parent examination's institution;
+- allocations whose evaluator institution differs from the script institution;
+- evaluations whose evaluator institution differs from the script institution;
+- candidate-to-script identity mappings that cross institutions;
+- question marks whose question belongs to a different subject than the evaluated script;
+- audit events whose actor is missing or belongs to another institution.
+
+Migration 0005 repeats these checks inside the migration transaction. If any violation exists, it reports category counts and aborts without changing rows or advancing the Alembic revision. Do not bypass the preflight, disable triggers, or stamp the new revision manually.
+
+For each reported record, preserve a backup and review the authoritative institution against the examination, candidate identity source, evaluator assignment, and immutable submission/audit history. Use the authorized allocation workflow where it is appropriate. Submitted valuations and audit events must not be rewritten or deleted to make the migration pass; any correction to those records requires an explicit institutional data-governance decision and a separately reviewed, auditable remediation procedure. Re-run the read-only report after remediation. Continue only when it reports zero violations.
+
+The CI migration lifecycle seeds synthetic inconsistent legacy rows, proves that migration 0005 refuses them without rewriting them, explicitly cleans the disposable fixtures, and then verifies a successful upgrade. This is test evidence, not a production-data remediation exercise.
+
+### 5. Verify the restricted runtime identity
+
 If the parity check reports any difference, stop. Do not stamp the database to hide schema drift. Prepare and review a data-preserving forward migration first.
 
 The downgrade for `0001_initial` drops SDVS tables. CI uses downgrade only on disposable PostgreSQL. It is **not** a production rollback plan; production recovery requires a separately tested backup/restore or reviewed forward-fix procedure.
@@ -150,7 +178,7 @@ The API's PostgreSQL startup guard also requires:
 
 If the guard fails, do not bypass it or run the API as a superuser. Correct provisioning or migration state.
 
-### 5. Configure API secrets, OTP delivery, and private storage
+### 6. Configure API secrets, OTP delivery, and private storage
 
 Use unique random values for `JWT_SECRET` and `OTP_SECRET` (at least 32 characters). Configure SMTP and Twilio with credentials held in the hosting provider's secret store. Never put secrets in Vite variables, HTML, GitHub Pages, or source control.
 
@@ -165,7 +193,7 @@ For hosted PDF storage:
 
 The API streams PDFs only after checking the authenticated evaluator's allocation. That backend control does not replace end-to-end testing of the evaluator workflow.
 
-### 6. Bootstrap the first SDVS administrator deliberately
+### 7. Bootstrap the first SDVS administrator deliberately
 
 The Render template defaults `DEV_BOOTSTRAP=false`. Keep it false during normal operation.
 
