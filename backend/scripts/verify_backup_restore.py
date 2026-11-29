@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""CI-only PostgreSQL backup/restore rehearsal for the SDVS schema.
+"""CI-only independent PostgreSQL and private-object recovery rehearsal.
 
-The source database is disposable CI PostgreSQL. A synthetic relational graph
-is committed, dumped with pg_dump's custom format, restored into a fresh
-database in the same disposable cluster, and verified using both the
-sdvs_migrator and sdvs_app roles. No production data or external storage is
-used. The target database and source fixtures are removed in finally.
+The source is disposable CI PostgreSQL. A synthetic relational graph is
+dumped with pg_dump's custom format and restored into a second PostgreSQL
+container with a distinct system identifier. A synthetic private PDF is
+transferred between two isolated rclone S3 service containers and verified
+against the restored database SHA-256. No production data or cloud storage is
+used. The restore container, temporary buckets, and source fixtures are
+removed in finally.
 """
 from __future__ import annotations
 
