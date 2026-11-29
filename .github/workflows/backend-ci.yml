@@ -177,6 +177,15 @@ jobs:
         env:
           DATABASE_URL: postgresql+psycopg://sdvs_app:sdvs-app-ci-only-0123456789abcdef@127.0.0.1:5432/sdvs_test
         run: python scripts/verify_runtime_privileges.py
+      - name: Benchmark PostgreSQL tenant-integrity triggers with restricted runtime role
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+psycopg://sdvs_app:sdvs-app-ci-only-0123456789abcdef@127.0.0.1:5432/sdvs_test
+          FIXTURE_DATABASE_URL: postgresql+psycopg://sdvs_migrator:sdvs-migrator-ci-only-0123456789abcdef@127.0.0.1:5432/sdvs_test
+          SDVS_BENCHMARK_WORKERS: "4"
+          SDVS_BENCHMARK_ROWS_PER_WORKER: "20"
+          SDVS_BENCHMARK_CONTENTION_ROUNDS: "10"
+        run: python scripts/benchmark_tenant_integrity.py
       - name: Run backend authorization integration tests
         working-directory: backend
         env:
