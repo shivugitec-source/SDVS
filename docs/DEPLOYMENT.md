@@ -151,13 +151,11 @@ For each reported record, preserve a backup and review the authoritative institu
 
 The CI migration lifecycle seeds synthetic inconsistent legacy rows, proves that migration 0005 refuses them without rewriting them, explicitly cleans the disposable fixtures, and then verifies a successful upgrade. This is test evidence, not a production-data remediation exercise.
 
-### 5. Verify the restricted runtime identity
-
 If the parity check reports any difference, stop. Do not stamp the database to hide schema drift. Prepare and review a data-preserving forward migration first.
 
 The downgrade for `0001_initial` drops SDVS tables. CI uses downgrade only on disposable PostgreSQL. It is **not** a production rollback plan; production recovery requires a separately tested backup/restore or reviewed forward-fix procedure.
 
-### 4. Verify the restricted runtime identity
+### 5. Verify the restricted runtime identity
 
 Before starting the API, run the runtime privilege verification using the `sdvs_app` connection:
 
@@ -174,7 +172,7 @@ The API's PostgreSQL startup guard also requires:
 - Non-superuser and non-owner runtime privileges.
 - No schema DDL or migration-role membership.
 - Required runtime DML and row-lock privileges.
-- Enabled valuation immutability and user/profile identity triggers.
+- Enabled valuation immutability, user/profile identity, and tenant-integrity triggers.
 
 If the guard fails, do not bypass it or run the API as a superuser. Correct provisioning or migration state.
 
