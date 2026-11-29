@@ -757,9 +757,9 @@ test("PostgreSQL tenant-trigger benchmark uses isolated fixture and restricted r
   );
   assert.match(backendWorkflow, /Benchmark PostgreSQL tenant-integrity triggers with restricted runtime role/);
   assert.match(backendWorkflow, /FIXTURE_DATABASE_URL:/);
-  assert.match(backendWorkflow, /python scripts\\/benchmark_tenant_integrity\\.py/);
-  assert.match(benchmark, /runtime_url\\.username != "sdvs_app"/);
-  assert.match(benchmark, /fixture_url\\.username != "sdvs_migrator"/);
+  assert.ok(backendWorkflow.includes("python scripts/benchmark_tenant_integrity.py"));
+  assert.ok(benchmark.includes('runtime_url.username != "sdvs_app"'));
+  assert.ok(benchmark.includes('fixture_url.username != "sdvs_migrator"'));
   assert.match(benchmark, /ThreadPoolExecutor/);
   assert.match(benchmark, /Barrier/);
   assert.match(benchmark, /CI-only microbenchmark; not a production capacity or SLO result/);
