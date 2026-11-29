@@ -283,6 +283,20 @@ def main() -> None:
                 evaluator_id=evaluator_b.id,
                 status=Status.DRAFT,
             )
+            foreign_evaluation_a = Evaluation(
+                script_id=script_a.id,
+                evaluator_id=evaluator_b.id,
+                status=Status.SUBMITTED,
+                total_marks=0,
+                content_hash="f" * 64,
+            )
+            foreign_evaluation_b = Evaluation(
+                script_id=script_b.id,
+                evaluator_id=evaluator_a.id,
+                status=Status.SUBMITTED,
+                total_marks=0,
+                content_hash="e" * 64,
+            )
             db.add_all([
                 allocation_a,
                 allocation_b,
