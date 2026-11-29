@@ -13,7 +13,7 @@ _REQUIRED_POSTGRES_TRIGGERS = {
     "trg_sdvs_immutable_marks": (
         "question_marks",
         "sdvs_reject_submitted_mark_mutation",
-        27,  # BEFORE ROW UPDATE OR DELETE
+        31,  # BEFORE ROW INSERT OR UPDATE OR DELETE
     ),
     "trg_sdvs_immutable_evaluation": (
         "evaluations",
@@ -30,6 +30,16 @@ _REQUIRED_POSTGRES_TRIGGERS = {
         "sdvs_reject_profile_identity_mutation",
         19,  # BEFORE ROW UPDATE
     ),
+    "trg_sdvs_tenant_script": ("evaluation_scripts", "sdvs_validate_script_tenant", 23),
+    "trg_sdvs_tenant_allocation": ("allocations", "sdvs_validate_allocation_tenant", 23),
+    "trg_sdvs_tenant_evaluation": ("evaluations", "sdvs_validate_evaluation_tenant", 23),
+    "trg_sdvs_tenant_identity_mapping": ("identity_mappings", "sdvs_validate_identity_mapping_tenant", 23),
+    "trg_sdvs_tenant_question_mark": ("question_marks", "sdvs_validate_question_mark_tenant", 23),
+    "trg_sdvs_tenant_audit_event": ("audit_events", "sdvs_validate_audit_event_tenant", 23),
+    "trg_sdvs_immutable_examination_tenant": ("examinations", "sdvs_reject_examination_tenant_change", 19),
+    "trg_sdvs_immutable_subject_tenant": ("subjects", "sdvs_reject_subject_tenant_change", 19),
+    "trg_sdvs_immutable_candidate_tenant": ("candidates", "sdvs_reject_candidate_tenant_change", 19),
+    "trg_sdvs_immutable_question_tenant": ("questions", "sdvs_reject_question_tenant_change", 19),
 }
 
 
@@ -119,7 +129,7 @@ def _verify_postgres_runtime_role(connection) -> None:
 
 
 def _verify_postgres_triggers(connection) -> None:
-    """Fail closed unless expected immutability and identity-guard triggers are enabled."""
+    """Fail closed unless expected immutability, identity, and tenant-integrity triggers are enabled."""
     rows = connection.execute(
         text(
             """
@@ -142,7 +152,17 @@ def _verify_postgres_triggers(connection) -> None:
                   'trg_sdvs_immutable_marks',
                   'trg_sdvs_immutable_evaluation',
                   'trg_sdvs_protect_user_identity',
-                  'trg_sdvs_protect_profile_identity'
+                  'trg_sdvs_protect_profile_identity',
+                  'trg_sdvs_tenant_script',
+                  'trg_sdvs_tenant_allocation',
+                  'trg_sdvs_tenant_evaluation',
+                  'trg_sdvs_tenant_identity_mapping',
+                  'trg_sdvs_tenant_question_mark',
+                  'trg_sdvs_tenant_audit_event',
+                  'trg_sdvs_immutable_examination_tenant',
+                  'trg_sdvs_immutable_subject_tenant',
+                  'trg_sdvs_immutable_candidate_tenant',
+                  'trg_sdvs_immutable_question_tenant'
               )
             """
         )
