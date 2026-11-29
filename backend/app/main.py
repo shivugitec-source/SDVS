@@ -112,8 +112,15 @@ def admin_dashboard(db: Session = Depends(get_db), user: User = Depends(require_
         )
     ).all()
     ids = [s.id for s in scripts]
-    evaluated = db.scalar(select(func.count(Evaluation.id)).where(Evaluation.script_id.in_(ids),
-                       Evaluation.status == Status.SUBMITTED)) if ids else 0
+    evaluated = db.scalar(
+        select(func.count(Evaluation.id))
+        .join(User, User.id == Evaluation.evaluator_id)
+        .where(
+            Evaluation.script_id.in_(ids),
+            Evaluation.status == Status.SUBMITTED,
+            User.institution_id == user.institution_id,
+        )
+    ) if ids else 0
     active = db.scalar(select(func.count(User.id)).where(User.institution_id == user.institution_id,
                       User.role == Role.EVALUATOR, User.active == True)) or 0
     return {"total_scripts": len(scripts), "evaluated": evaluated or 0,
