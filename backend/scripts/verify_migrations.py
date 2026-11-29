@@ -243,7 +243,7 @@ def main() -> int:
         evaluation = Evaluation(
             script_id=script.id,
             evaluator_id=evaluator.id,
-            status=Status.SUBMITTED,
+            status=Status.DRAFT,
             total_marks=5,
         )
         session.add(evaluation)
@@ -259,6 +259,10 @@ def main() -> int:
             detail="{}",
         )
         session.add_all([mark, identity_mapping, audit_event])
+        session.flush()
+        # Insert the mark while the valuation is a draft, then submit it. The
+        # database must reject any later INSERT, UPDATE, or DELETE of its marks.
+        evaluation.status = Status.SUBMITTED
         session.flush()
 
         _expect_unique_allocation_rejection(
