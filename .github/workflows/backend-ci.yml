@@ -186,6 +186,14 @@ jobs:
           SDVS_BENCHMARK_ROWS_PER_WORKER: "20"
           SDVS_BENCHMARK_CONTENTION_ROUNDS: "10"
         run: python scripts/benchmark_tenant_integrity.py
+      - name: Verify PostgreSQL backup and restore with migrator and runtime roles
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+psycopg://sdvs_app:sdvs-app-ci-only-0123456789abcdef@127.0.0.1:5432/sdvs_test
+          FIXTURE_DATABASE_URL: postgresql+psycopg://sdvs_migrator:sdvs-migrator-ci-only-0123456789abcdef@127.0.0.1:5432/sdvs_test
+          POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
+          POSTGRES_PASSWORD: sdvs-ci-only
+        run: python scripts/verify_backup_restore.py
       - name: Run backend authorization integration tests
         working-directory: backend
         env:

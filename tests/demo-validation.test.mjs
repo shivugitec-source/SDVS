@@ -764,3 +764,33 @@ test("PostgreSQL tenant-trigger benchmark uses isolated fixture and restricted r
   assert.match(benchmark, /Barrier/);
   assert.match(benchmark, /CI-only microbenchmark; not a production capacity or SLO result/);
 });
+
+test("PostgreSQL backup/restore rehearsal preserves migrations, triggers, data, and restricted-role access", async () => {
+  const backupRestore = await readFile(
+    new URL("../backend/scripts/verify_backup_restore.py", import.meta.url),
+    "utf8"
+  );
+  const stepName = "name: Verify PostgreSQL backup and restore with migrator and runtime roles";
+  const stepStart = backendWorkflow.indexOf(stepName);
+  const stepEnd = backendWorkflow.indexOf("name: Run backend authorization integration tests", stepStart);
+  assert.ok(stepStart >= 0 && stepEnd > stepStart, "Backup/restore rehearsal must run before backend integration tests.");
+  const step = backendWorkflow.slice(stepStart, stepEnd);
+
+  assert.match(backupRestore, /pg_dump/);
+  assert.match(backupRestore, /pg_restore/);
+  assert.match(backupRestore, /--single-transaction/);
+  assert.match(backupRestore, /verify_migrations\.py/);
+  assert.match(backupRestore, /verify_runtime_privileges\.py/);
+  assert.match(backupRestore, /dropdb/);
+  assert.match(backupRestore, /render_as_string\(hide_password=False\)/);
+  assert.match(backupRestore, /EXPECTED_REVISION = "0005_tenant_integrity"/);
+  assert.match(backupRestore, /EXPECTED_TRIGGERS/);
+  assert.match(backupRestore, /production_data_used/);
+  assert.ok(backupRestore.includes('runtime_url.username != "sdvs_app"'));
+  assert.ok(backupRestore.includes('fixture_url.username != "sdvs_migrator"'));
+  assert.ok(step.includes("POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}"));
+  assert.ok(step.includes("POSTGRES_PASSWORD: sdvs-ci-only"));
+  assert.ok(step.includes("FIXTURE_DATABASE_URL:"));
+  assert.ok(step.includes("DATABASE_URL:"));
+  assert.ok(step.includes("python scripts/verify_backup_restore.py"));
+});
