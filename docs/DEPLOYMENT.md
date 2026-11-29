@@ -229,7 +229,7 @@ After a separately approved deployment, verify at minimum:
 - User identity/role changes and audit-log mutation are denied to the runtime database role.
 - Audit retention, backup, restoration, incident response, and institutional data-retention rules are tested.
 
-The core React evaluator path—two-channel OTP, assigned scripts, private PDF retrieval, draft saving, immutable submission, and allocation revocation—is exercised in CI against synthetic FastAPI/PostgreSQL/S3 services. Real email/SMS provider delivery, production storage, institutional data, a hosted API, and complete operational acceptance have not been demonstrated. Do not upload real student answer scripts or declare the system operational until provider integration, institutional deployment, role boundaries, privacy review, security testing, retention, and disaster recovery have been validated.
+The connected React evaluator workflow—two-channel OTP, assigned scripts, private PDF retrieval, draft saving, and immutable submission—is exercised in CI against synthetic FastAPI/PostgreSQL/S3 services. The separate connected Master Admin workflow covers examination setup, PDF intake, evaluator management, assignment, and revocation. Real email/SMS provider delivery, production storage, institutional data, a hosted API, and complete operational acceptance have not been demonstrated. Do not upload real student answer scripts or declare the system operational until provider integration, institutional deployment, role boundaries, privacy review, security testing, retention, and disaster recovery have been validated.
 
 ## Deployment evidence
 
