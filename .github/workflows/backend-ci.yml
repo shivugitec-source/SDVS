@@ -112,6 +112,25 @@ jobs:
           done
           docker logs sdvs-rclone-s3
           exit 1
+      - name: Start isolated rclone S3-compatible restore service
+        run: |
+          mkdir -p "$RUNNER_TEMP/sdvs-s3-restore-data"
+          docker run --detach --name sdvs-rclone-s3-restore --publish 9001:9000 \
+            --volume "$RUNNER_TEMP/sdvs-s3-restore-data:/data" \
+            rclone/rclone:1.76.0 --config /dev/null serve s3 \
+            --addr :9000 \
+            --auth-key sdvs-ci,sdvs-ci-secret-0123456789 \
+            --vfs-cache-mode off /data
+          for attempt in $(seq 1 60); do
+            status=$(curl --silent --output /dev/null --write-out "%{http_code}" http://127.0.0.1:9001/ || true)
+            if [ "$status" != "000" ]; then
+              echo "Independent rclone S3 restore server is ready (HTTP $status)."
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs sdvs-rclone-s3-restore
+          exit 1
       - name: Exercise S3-compatible storage adapter against rclone S3
         working-directory: backend
         env:
@@ -127,9 +146,6 @@ jobs:
       - name: Collect rclone S3 diagnostics on failure
         if: failure()
         run: docker logs sdvs-rclone-s3 || true
-      - name: Stop isolated rclone S3 service
-        if: always()
-        run: docker rm --force sdvs-rclone-s3 || true
       - name: Provision restricted PostgreSQL roles
         working-directory: backend
         env:
@@ -193,7 +209,18 @@ jobs:
           FIXTURE_DATABASE_URL: postgresql+psycopg://sdvs_migrator:sdvs-migrator-ci-only-0123456789abcdef@127.0.0.1:5432/sdvs_test
           POSTGRES_CONTAINER_ID: ${{ job.services.postgres.id }}
           POSTGRES_PASSWORD: sdvs-ci-only
+          R2_ENDPOINT_URL: http://127.0.0.1:9000
+          R2_RESTORE_ENDPOINT_URL: http://127.0.0.1:9001
+          R2_ACCESS_KEY_ID: sdvs-ci
+          R2_SECRET_ACCESS_KEY: sdvs-ci-secret-0123456789
+          R2_REGION: us-east-1
         run: python scripts/verify_backup_restore.py
+      - name: Collect independent recovery S3 diagnostics on failure
+        if: failure()
+        run: docker logs sdvs-rclone-s3-restore || true
+      - name: Stop isolated rclone S3 service
+        if: always()
+        run: docker rm --force sdvs-rclone-s3 sdvs-rclone-s3-restore || true
       - name: Run backend authorization integration tests
         working-directory: backend
         env:
