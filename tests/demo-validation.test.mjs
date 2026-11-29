@@ -11,6 +11,12 @@ const backendMain = await readFile(new URL("../backend/app/main.py", import.meta
 const browserApiE2e = await readFile(new URL("./browser_api_e2e.py", import.meta.url), "utf8");
 const browserWorkflow = await readFile(new URL("../.github/workflows/browser-e2e.yml", import.meta.url), "utf8");
 const tenantIsolationE2e = await readFile(new URL("./postgres_tenant_isolation_e2e.py", import.meta.url), "utf8");
+const tenantIntegrityMigration = await readFile(new URL("../backend/migrations/versions/0005_tenant_integrity.py", import.meta.url), "utf8");
+const tenantIntegrityReport = await readFile(new URL("../backend/scripts/report_tenant_integrity.py", import.meta.url), "utf8");
+const tenantMigrationVerification = await readFile(new URL("../backend/scripts/verify_tenant_integrity_migration.py", import.meta.url), "utf8");
+const migrationVerification = await readFile(new URL("../backend/scripts/verify_migrations.py", import.meta.url), "utf8");
+const schemaGuard = await readFile(new URL("../backend/app/schema.py", import.meta.url), "utf8");
+const backendWorkflow = await readFile(new URL("../.github/workflows/backend-ci.yml", import.meta.url), "utf8");
 const validator = html.match(/function hasInvalidMarks\(list\)\s*\{[^\n]*\}/);
 assert.ok(validator, "Question mark validation helper is missing.");
 
@@ -710,5 +716,36 @@ test("PostgreSQL tenant-isolation regression is executed in connected CI", () =>
   assert.match(tenantIsolationE2e, /FIXTURE_DATABASE_URL/);
   assert.match(tenantIsolationE2e, /foreign_evaluator_name not in scripts\.text/);
   assert.match(tenantIsolationE2e, /storage_reads == \[\]/);
-  assert.match(tenantIsolationE2e, /hierarchy-corrupt script rejection/);
+  assert.match(tenantIsolationE2e, /Database-level/);
+});
+
+test("tenant integrity migration refuses legacy violations and installs startup-verified triggers", () => {
+  assert.match(tenantIntegrityMigration, /Tenant integrity migration refused/);
+  assert.match(tenantIntegrityMigration, /IS DISTINCT FROM/);
+  assert.match(tenantIntegrityMigration, /sdvs_validate_script_tenant/);
+  assert.match(tenantIntegrityMigration, /sdvs_validate_allocation_tenant/);
+  assert.match(tenantIntegrityMigration, /sdvs_validate_evaluation_tenant/);
+  assert.match(tenantIntegrityMigration, /sdvs_validate_identity_mapping_tenant/);
+  assert.match(tenantIntegrityMigration, /sdvs_validate_question_mark_tenant/);
+  assert.match(tenantIntegrityMigration, /sdvs_validate_audit_event_tenant/);
+  assert.match(schemaGuard, /trg_sdvs_tenant_script/);
+  assert.match(schemaGuard, /trg_sdvs_tenant_audit_event/);
+  assert.match(backendWorkflow, /verify_tenant_integrity_migration\.py/);
+  assert.match(backendWorkflow, /report_tenant_integrity\.py/);
+});
+
+test("tenant migration preflight is read-only and tests no-rewrite failure behavior", () => {
+  assert.match(tenantIntegrityReport, /SET TRANSACTION READ ONLY/);
+  assert.match(tenantIntegrityReport, /question_marks/);
+  assert.match(tenantIntegrityReport, /audit_events/);
+  assert.match(tenantMigrationVerification, /Tenant integrity migration refused/);
+  assert.match(tenantMigrationVerification, /_assert_violations_unchanged/);
+  assert.match(tenantMigrationVerification, /_cleanup/);
+});
+
+test("PostgreSQL prevents insertion of new marks after submission", () => {
+  assert.match(tenantIntegrityMigration, /BEFORE INSERT OR UPDATE OR DELETE ON question_marks/);
+  assert.match(tenantIntegrityMigration, /FOR UPDATE/);
+  assert.match(migrationVerification, /INSERT INTO question_marks/);
+  assert.match(migrationVerification, /immutable submitted marks/);
 });
