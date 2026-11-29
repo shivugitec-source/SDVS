@@ -9,6 +9,8 @@ const pagesWorkflow = await readFile(new URL("../.github/workflows/pages.yml", i
 const adminHtml = await readFile(new URL("../docs/admin.html", import.meta.url), "utf8");
 const backendMain = await readFile(new URL("../backend/app/main.py", import.meta.url), "utf8");
 const browserApiE2e = await readFile(new URL("./browser_api_e2e.py", import.meta.url), "utf8");
+const browserWorkflow = await readFile(new URL("../.github/workflows/browser-e2e.yml", import.meta.url), "utf8");
+const tenantIsolationE2e = await readFile(new URL("./postgres_tenant_isolation_e2e.py", import.meta.url), "utf8");
 const validator = html.match(/function hasInvalidMarks\(list\)\s*\{[^\n]*\}/);
 assert.ok(validator, "Question mark validation helper is missing.");
 
@@ -691,4 +693,22 @@ test("connected PostgreSQL evaluator workflow covers concurrent sessions, draft/
   assert.match(browserApiE2e, /wait_event_type = 'Lock'/);
   assert.match(browserApiE2e, /persisted_evaluation\.content_hash == persisted_digest/);
   assert.match(browserApiE2e, /assert not browser_errors/);
+});
+
+test("script access validates the full institution hierarchy and filters foreign evaluator joins", () => {
+  assert.match(backendMain, /def get_script_for_institution\(/);
+  assert.match(backendMain, /EvaluationScript\.institution_id == institution_id/);
+  assert.match(backendMain, /Examination\.institution_id == institution_id/);
+  assert.match(backendMain, /get_script_for_institution\(db, allocation\.script_id, user\.institution_id\)/);
+  assert.match(backendMain, /get_script_for_institution\(db, script_id, user\.institution_id\)/);
+  assert.match(backendMain, /User\.institution_id == user\.institution_id/);
+});
+
+test("PostgreSQL tenant-isolation regression is executed in connected CI", () => {
+  assert.match(browserWorkflow, /tests\/postgres_tenant_isolation_e2e\.py/);
+  assert.match(tenantIsolationE2e, /sdvs_app/);
+  assert.match(tenantIsolationE2e, /FIXTURE_DATABASE_URL/);
+  assert.match(tenantIsolationE2e, /foreign_evaluator_name not in scripts\.text/);
+  assert.match(tenantIsolationE2e, /storage_reads == \[\]/);
+  assert.match(tenantIsolationE2e, /hierarchy-corrupt script rejection/);
 });
