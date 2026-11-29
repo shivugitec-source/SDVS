@@ -781,7 +781,7 @@ test("PostgreSQL backup/restore rehearsal preserves migrations, triggers, data, 
   assert.match(backupRestore, /--single-transaction/);
   assert.match(backupRestore, /verify_migrations\.py/);
   assert.match(backupRestore, /verify_runtime_privileges\.py/);
-  assert.match(backupRestore, /dropdb/);
+  assert.ok(backupRestore.includes('"rm", "--force"'));
   assert.match(backupRestore, /render_as_string\(hide_password=False\)/);
   assert.match(backupRestore, /EXPECTED_REVISION = "0005_tenant_integrity"/);
   assert.match(backupRestore, /EXPECTED_TRIGGERS/);
