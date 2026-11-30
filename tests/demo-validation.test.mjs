@@ -606,11 +606,15 @@ test("evaluator workspace rejects other roles before storing the bearer token", 
 
 test("script-list failures are not overwritten by a successful-login message", () => {
   assert.match(evaluatorApp, /async function load\(auth = token\): Promise<boolean>/);
-  assert.match(evaluatorApp, /const scriptsLoaded = await load\(result\.accessToken\);\s*if \(scriptsLoaded\) setMsg\(/);
+  assert.match(evaluatorApp, /const scriptsLoaded = await load\(result\.accessToken\);/);
+  assert.match(evaluatorApp, /if \(scriptsLoaded && canResume && active\)/);
+  assert.match(evaluatorApp, /else if \(scriptsLoaded\)/);
 });
 
 test("evaluator sign-out revokes the PDF and clears all account-scoped in-memory state", () => {
+  const clearEvaluationState = evaluatorApp.match(/function clearEvaluationState\(\) \{[\s\S]*?\n  \}/)?.[0];
   const signOut = evaluatorApp.match(/function signOut\(\) \{[\s\S]*?\n  \}/)?.[0];
+  assert.ok(clearEvaluationState, "Evaluator workspace cleanup helper is missing.");
   assert.ok(signOut, "Evaluator sign-out handler is missing.");
 
   const calls = [];
@@ -620,6 +624,8 @@ test("evaluator sign-out revokes the PDF and clears all account-scoped in-memory
     setPdf: value => calls.push(["pdf", value]),
     setToken: value => calls.push(["token", value]),
     setEmail: value => calls.push(["email", value]),
+    setSessionEmail: value => calls.push(["sessionEmail", value]),
+    setSessionExpired: value => calls.push(["sessionExpired", value]),
     setActive: value => calls.push(["active", value]),
     setScripts: value => calls.push(["scripts", JSON.stringify(value)]),
     setQuestions: value => calls.push(["questions", JSON.stringify(value)]),
@@ -633,20 +639,22 @@ test("evaluator sign-out revokes the PDF and clears all account-scoped in-memory
     setMsg: value => calls.push(["msg", value])
   };
 
-  vm.runInNewContext(signOut + "\nglobalThis.runSignOut = signOut;", sandbox);
+  vm.runInNewContext(clearEvaluationState + "\n" + signOut + "\nglobalThis.runSignOut = signOut;", sandbox);
   sandbox.runSignOut();
 
   assert.deepEqual(calls, [
     ["revoke", "blob:synthetic-pdf"],
     ["pdf", ""],
-    ["token", ""],
-    ["email", ""],
     ["active", null],
     ["scripts", "[]"],
     ["questions", "[]"],
     ["marks", "{}"],
     ["remarks", "{}"],
     ["notes", "{}"],
+    ["token", ""],
+    ["email", ""],
+    ["sessionEmail", ""],
+    ["sessionExpired", false],
     ["otpStage", "email"],
     ["otpRequested", false],
     ["otpDelivery", null],
