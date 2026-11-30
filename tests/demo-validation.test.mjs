@@ -609,6 +609,52 @@ test("script-list failures are not overwritten by a successful-login message", (
   assert.match(evaluatorApp, /const scriptsLoaded = await load\(result\.accessToken\);\s*if \(scriptsLoaded\) setMsg\(/);
 });
 
+test("evaluator sign-out revokes the PDF and clears all account-scoped in-memory state", () => {
+  const signOut = evaluatorApp.match(/function signOut\(\) \{[\s\S]*?\n  \}/)?.[0];
+  assert.ok(signOut, "Evaluator sign-out handler is missing.");
+
+  const calls = [];
+  const sandbox = {
+    pdf: "blob:synthetic-pdf",
+    URL: { revokeObjectURL: value => calls.push(["revoke", value]) },
+    setPdf: value => calls.push(["pdf", value]),
+    setToken: value => calls.push(["token", value]),
+    setEmail: value => calls.push(["email", value]),
+    setActive: value => calls.push(["active", value]),
+    setScripts: value => calls.push(["scripts", JSON.stringify(value)]),
+    setQuestions: value => calls.push(["questions", JSON.stringify(value)]),
+    setMarks: value => calls.push(["marks", JSON.stringify(value)]),
+    setRemarks: value => calls.push(["remarks", JSON.stringify(value)]),
+    setNotes: value => calls.push(["notes", JSON.stringify(value)]),
+    setOtpStage: value => calls.push(["otpStage", value]),
+    setOtpRequested: value => calls.push(["otpRequested", value]),
+    setOtpDelivery: value => calls.push(["otpDelivery", value]),
+    setOtp: value => calls.push(["otp", value]),
+    setMsg: value => calls.push(["msg", value])
+  };
+
+  vm.runInNewContext(signOut + "\nglobalThis.runSignOut = signOut;", sandbox);
+  sandbox.runSignOut();
+
+  assert.deepEqual(calls, [
+    ["revoke", "blob:synthetic-pdf"],
+    ["pdf", ""],
+    ["token", ""],
+    ["email", ""],
+    ["active", null],
+    ["scripts", "[]"],
+    ["questions", "[]"],
+    ["marks", "{}"],
+    ["remarks", "{}"],
+    ["notes", "{}"],
+    ["otpStage", "email"],
+    ["otpRequested", false],
+    ["otpDelivery", null],
+    ["otp", ""],
+    ["msg", ""]
+  ]);
+});
+
 test("backend keeps password login disabled and evaluator routes role-protected", () => {
   assert.match(backendMain, /@app\.post\("\/auth\/login", response_model=TokenOut\)[\s\S]*?HTTPException\(410/);
   assert.match(backendMain, /@app\.post\("\/auth\/request-otp"\)/);
