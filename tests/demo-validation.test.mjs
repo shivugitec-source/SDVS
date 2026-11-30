@@ -885,9 +885,11 @@ test("GitHub Pages dashboard exposes the current engineering status and staging 
   assert.match(html, /data-view="project"/);
   assert.match(html, /id="projectView"/);
   assert.match(html, /\['dashboard','scripts','valuation','reports','project'\]/);
-  assert.match(html, /Three CI workflows passed for PR #41/);
+  assert.match(html, /Three CI workflows passed for PR #42/);
   assert.match(html, /Controlled staging and recovery runbook/);
-  assert.match(html, /https:\/\/github\.com\/shivugitec-source\/SDVS\/pull\/41/);
+  assert.match(html, /masked email\/mobile destinations and OTP expiry/);
+  assert.match(html, /b360e659f726 · Show masked OTP delivery destinations and expiry/);
+  assert.match(html, /https:\/\/github\.com\/shivugitec-source\/SDVS\/pull\/42/);
   assert.match(html, /https:\/\/github\.com\/shivugitec-source\/SDVS\/issues\/40/);
   assert.match(html, /No hosted API or institutional DB verified/);
   assert.match(html, /Live email \+ SMS OTP delivery/);
