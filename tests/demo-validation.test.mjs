@@ -924,7 +924,7 @@ test("recovery rehearsal restores PostgreSQL and private PDF objects across inde
   );
 
   assert.ok(recoveryScript.includes('"127.0.0.1::5432"'));
-  assert.match(recoveryScript, /"pg_isready", "-h", "127\\.0\\.0\\.1", "-p", "5432"/);
+  assert.ok(recoveryScript.includes('"pg_isready", "-h", "127.0.0.1", "-p", "5432"'));
   assert.match(recoveryScript, /pg_control_system\(\)/);
   assert.match(recoveryScript, /independent_postgresql_cluster/);
   assert.match(recoveryScript, /R2_RESTORE_ENDPOINT_URL/);
