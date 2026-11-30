@@ -934,7 +934,7 @@ test("GitHub Pages dashboard exposes the current engineering status and staging 
   assert.match(html, /PR #45 checks/);
   assert.match(html, /Backend, demo and browser PR workflows passed/);
   assert.match(html, /Three PR checks and four post-merge workflows passed for PR #45/);
-  assert.match(html, /PR checks: backend, demo and browser\. Post-merge main checks: those three plus GitHub Pages deployment\./);
+  assert.match(html, /PR checks: backend, demo and browser; post-merge main checks: those three plus GitHub Pages deployment\./i);
   assert.doesNotMatch(html, /Four workflows passed for PR #45/);
   assert.match(html, /Passed on main SHA 4d3168fa/);
   assert.match(html, /PR #44 sign-out cleanup remains the latest evaluator product change/);
