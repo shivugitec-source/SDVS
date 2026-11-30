@@ -326,6 +326,9 @@ def main() -> None:
                     exact=True,
                 ).count() == 0, "Sign-out must clear prior OTP delivery details."
 
+                # Reset the shared synthetic script fixture after the previous submission.
+                script_status = "PENDING"
+
                 # An authenticated API 401 clears the evaluator session and private in-memory state.
                 expiry_page = browser.new_page()
                 expiry_page.set_default_timeout(15000)
