@@ -871,3 +871,19 @@ test("recovery rehearsal restores PostgreSQL and private PDF objects across inde
   assert.match(recoveryWorkflow, /R2_RESTORE_ENDPOINT_URL: http:\/\/127\.0\.0\.1:9001/);
   assert.match(recoveryWorkflow, /docker rm --force sdvs-rclone-s3 sdvs-rclone-s3-restore/);
 });
+
+
+test("GitHub Pages dashboard exposes the current engineering status and staging release gates", () => {
+  assert.match(html, /data-view="project"/);
+  assert.match(html, /id="projectView"/);
+  assert.match(html, /\['dashboard','scripts','valuation','reports','project'\]/);
+  assert.match(html, /Three CI workflows passed for PR #41/);
+  assert.match(html, /Controlled staging and recovery runbook/);
+  assert.match(html, /https:\/\/github\.com\/shivugitec-source\/SDVS\/pull\/41/);
+  assert.match(html, /https:\/\/github\.com\/shivugitec-source\/SDVS\/issues\/40/);
+  assert.match(html, /No hosted API or institutional DB verified/);
+  assert.match(html, /Live email \+ SMS OTP delivery/);
+  assert.match(html, /Independent database \+ object recovery/);
+  assert.match(html, /static browser prototype/);
+  assert.match(html, /must not be used for real candidate data/);
+});
