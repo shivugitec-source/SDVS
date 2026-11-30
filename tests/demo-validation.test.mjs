@@ -932,7 +932,7 @@ test("GitHub Pages dashboard exposes the current engineering status and staging 
   assert.match(html, /id="projectView"/);
   assert.match(html, /\['dashboard','scripts','valuation','reports','project'\]/);
   assert.match(html, /Four workflows passed for PR #45/);
-  assert.match(html, /Sign-out clears evaluator email, OTP details, scripts, marks, remarks and notes/);
+  assert.match(html, /PR #44 sign-out cleanup remains the latest evaluator product change/);
   assert.match(html, /Main before this dashboard update/);
   assert.match(html, /Controlled staging and recovery runbook/);
   assert.match(html, /masked email\/mobile destinations and OTP expiry/i);
