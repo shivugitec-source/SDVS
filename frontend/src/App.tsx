@@ -224,8 +224,13 @@ export default function App() {
     if (pdf) URL.revokeObjectURL(pdf);
     setPdf('');
     setToken('');
+    setEmail('');
     setActive(null);
     setScripts([]);
+    setQuestions([]);
+    setMarks({});
+    setRemarks({});
+    setNotes({});
     setOtpStage('email');
     setOtpRequested(false);
     setOtpDelivery(null);
