@@ -47,6 +47,8 @@ Do not expose any secret through frontend build-time variables, browser JavaScri
 
 ## 3. Database adoption and migration gate
 
+**Command working directory:** Commands in this section are written relative to the repository's `backend/` directory, which contains `alembic.ini` and `scripts/`. Before running `alembic ...` or `python scripts/...`, change to `backend/` (`cd backend` from the repository root). If you must remain at the repository root, use `alembic -c backend/alembic.ini ...` and `python backend/scripts/...` instead. The provisioning SQL path below is repository-root-relative (`backend/sql/provision_roles.sql`); from `backend/`, use `sql/provision_roles.sql`. Set `DATABASE_URL` only for the role required by each step, and never include its value in captured evidence.
+
 For a fresh disposable staging database:
 
 1. Provision the restricted database roles using the reviewed `backend/sql/provision_roles.sql` procedure.
