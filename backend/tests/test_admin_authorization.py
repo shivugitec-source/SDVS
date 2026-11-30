@@ -20,7 +20,7 @@ from app.config import settings
 from app.db import Base, get_db
 from app.main import app, assigned_script, claim_otp_attempt, get_allocations_for_update, get_evaluation_for_update, get_otp_request_user_for_update, get_user_for_update, otp_digest
 from app.models import (Allocation, AuditEvent, Candidate, Evaluation, EvaluationScript, Examination, IdentityMapping, Institution, OTPChallenge, Question, QuestionMark, Role, Status, Subject, User, UserProfile)
-from app.security import create_token
+from app.security import create_token, mask_email_address
 
 
 class AdminAuthorizationTests(unittest.TestCase):
@@ -143,6 +143,12 @@ class AdminAuthorizationTests(unittest.TestCase):
         with self.SessionLocal() as db:
             db.query(OTPChallenge).delete(synchronize_session=False)
             db.commit()
+
+    def test_email_masking_handles_short_local_parts_without_exposing_separator(self):
+        self.assertEqual(mask_email_address("a@example.test"), "a***@example.test")
+        self.assertEqual(mask_email_address("ab@example.test"), "ab***@example.test")
+        self.assertEqual(mask_email_address("alice@example.test"), "al***@example.test")
+        self.assertEqual(mask_email_address("not-an-email"), "***")
 
     def test_admin_user_list_requires_authentication(self):
         response = self.client.get("/admin/users")
@@ -563,7 +569,7 @@ class AdminAuthorizationTests(unittest.TestCase):
                     "phone": (phone, "654321"),
                 },
             )
-            self.assertIn("***", requested.json()["email_masked"])
+            self.assertEqual(requested.json()["email_masked"], "ot***@example.test")
             self.assertTrue(requested.json()["phone_masked"].endswith(phone[-4:]))
 
             email_verified = self.client.post(

@@ -13,7 +13,7 @@ from .db import engine, get_db, SessionLocal
 from .models import *
 from .schema import ensure_schema
 from .schemas import *
-from .security import verify_password, create_token, hash_password, current_user, require_roles
+from .security import verify_password, create_token, hash_password, current_user, require_roles, mask_email_address
 from .config import settings
 from .auth_delivery import send_email_otp, send_sms_otp
 from .storage import put_object, get_object, check_storage, r2_enabled
@@ -813,7 +813,7 @@ def request_otp(body: OTPRequestIn, db: Session = Depends(get_db)):
         db.commit()
         raise
     return {"message":"Verification codes sent to your registered email and mobile number.",
-            "email_masked":profile.email[:2]+"***"+profile.email[profile.email.index("@"):],
+            "email_masked":mask_email_address(profile.email),
             "phone_masked":"******"+profile.phone[-4:],"expires_in_minutes":settings.otp_ttl_minutes}
 
 @app.post("/auth/verify-otp")
