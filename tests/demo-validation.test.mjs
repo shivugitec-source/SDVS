@@ -955,3 +955,10 @@ test("GitHub Pages dashboard exposes the current engineering status and staging 
   assert.match(html, /static browser prototype/);
   assert.match(html, /must not be used for real candidate data/);
 });
+
+
+test("evaluator clears its bearer session after an authenticated API returns 401", () => {
+  assert.match(evaluatorApp, /response\.status === 401 && auth/);
+  assert.match(evaluatorApp, /signOut\(\);/);
+  assert.match(evaluatorApp, /Your secure session has expired\. Sign in again\./);
+});
