@@ -357,14 +357,34 @@ def main() -> None:
                     expiry_page.get_by_role("button", name="Save draft").click()
                 assert expired_draft_response.value.status == 401
                 expiry_page.locator('input[type="email"]').wait_for()
-                assert expiry_page.locator('input[type="email"]').input_value() == ""
+                assert expiry_page.locator('input[type="email"]').input_value() == "evaluator@example.test"
                 expiry_page.get_by_text(
-                    "Your secure session has expired. Sign in again."
+                    "Your secure session has expired. Sign in again to resume your evaluation."
                 ).wait_for()
                 assert expiry_page.get_by_text("SDVS-SYNTHETIC-001").count() == 0
                 assert expiry_page.get_by_text("synthetic private note").count() == 0
-                expiry_page.close()
+
+                # Re-authenticate as the same evaluator; the in-memory draft is restored without overwriting it.
                 session_expired = False
+                expiry_page.get_by_role("button", name="Send verification codes").click()
+                expiry_page.locator('input[inputmode="numeric"]').fill("135790")
+                expiry_page.get_by_role("button", name="Verify email").click()
+                expiry_page.get_by_text(
+                    "Email verified. Now verify your registered mobile number."
+                ).wait_for()
+                expiry_page.locator('input[inputmode="numeric"]').fill("246801")
+                expiry_page.get_by_role("button", name="Verify mobile").click()
+                expiry_page.locator('iframe[title="Anonymous script"]').wait_for()
+                assert expiry_page.locator('input[type="number"]').input_value() == "8.5"
+                assert expiry_page.locator("details textarea").input_value() == "synthetic private note"
+                expiry_page.get_by_text(
+                    "Secure session restored. Your unsaved marks and notes are still available."
+                ).wait_for()
+
+                expiry_page.get_by_role("button", name="Sign out").click()
+                expiry_page.locator('input[type="email"]').wait_for()
+                assert expiry_page.locator('input[type="email"]').input_value() == ""
+                expiry_page.close()
 
                 # A fully verified non-evaluator account must not enter the evaluator API.
                 next_session_role = "SUPER_ADMIN"
