@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
-import { parseOtpVerification } from "../frontend/src/auth-contract.mjs";
+import { parseOtpRequest, parseOtpVerification } from "../frontend/src/auth-contract.mjs";
 
 const html = await readFile(new URL("../docs/index.html", import.meta.url), "utf8");
 const pagesWorkflow = await readFile(new URL("../.github/workflows/pages.yml", import.meta.url), "utf8");
@@ -479,6 +479,7 @@ test("React evaluator uses the backend's two-channel OTP authentication contract
   assert.match(evaluatorApp, /request\(['"]\/auth\/verify-otp['"]/);
   assert.match(evaluatorApp, /channel, code: otp/);
   assert.match(evaluatorApp, /parseOtpVerification/);
+  assert.match(evaluatorApp, /parseOtpRequest\(await response\.json\(\)\)/);
   assert.match(evaluatorAuthContract, /result\.both_channels_verified/);
   assert.match(evaluatorAuthContract, /result\.next_channel/);
   assert.doesNotMatch(evaluatorApp, /request\(['"]\/auth\/login['"]/);
@@ -495,6 +496,53 @@ test("evaluator checks PDF HTTP status and content type before displaying it", (
   assert.match(evaluatorApp, /request\('\/evaluator\/scripts\/'.*'\/pdf'\)/);
   assert.match(evaluatorApp, /if \(!pdfResponse\.headers\.get\('content-type'\)\?\.includes\('application\/pdf'\)\)/);
   assert.match(evaluatorApp, /URL\.revokeObjectURL/);
+});
+
+test("OTP request parser accepts the backend's complete delivery response", () => {
+  assert.deepEqual(
+    parseOtpRequest({
+      message: "Verification codes sent.",
+      email_masked: "ev***@example.test",
+      phone_masked: "******1234",
+      expires_in_minutes: 5
+    }),
+    {
+      message: "Verification codes sent.",
+      emailMasked: "ev***@example.test",
+      phoneMasked: "******1234",
+      expiresInMinutes: 5
+    }
+  );
+});
+
+test("OTP request parser rejects malformed or incomplete delivery responses", () => {
+  assert.throws(() => parseOtpRequest(null), /invalid OTP request response/);
+  assert.throws(
+    () => parseOtpRequest({
+      message: "Sent",
+      email_masked: "ev***@example.test",
+      phone_masked: "******1234"
+    }),
+    /incomplete OTP request response/
+  );
+  assert.throws(
+    () => parseOtpRequest({
+      message: "Sent",
+      email_masked: "",
+      phone_masked: "******1234",
+      expires_in_minutes: 5
+    }),
+    /incomplete OTP request response/
+  );
+  assert.throws(
+    () => parseOtpRequest({
+      message: "Sent",
+      email_masked: "ev***@example.test",
+      phone_masked: "******1234",
+      expires_in_minutes: 0
+    }),
+    /incomplete OTP request response/
+  );
 });
 
 test("OTP response parser accepts the backend's first-channel response", () => {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { parseOtpVerification } from './auth-contract.mjs';
+import { parseOtpRequest, parseOtpVerification } from './auth-contract.mjs';
 
 type Language = 'en' | 'kn';
 type Script = { script_id: string; anonymous_code: string; subject_name: string; page_count: number; status: string };
@@ -89,7 +89,7 @@ export default function App() {
       const response = await request('/auth/request-otp', {
         method: 'POST', body: JSON.stringify({ email: email.trim().toLowerCase() })
       }, '');
-      const result = await response.json();
+      const result = parseOtpRequest(await response.json());
       setOtpRequested(true);
       setOtpStage('email');
       setOtp('');

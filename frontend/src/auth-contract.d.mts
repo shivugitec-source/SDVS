@@ -1,3 +1,10 @@
+export type OtpRequest = {
+  message: string;
+  emailMasked: string;
+  phoneMasked: string;
+  expiresInMinutes: number;
+};
+
 export type OtpVerification =
   | { kind: "challenge"; nextChannel: "email" | "phone" }
   | {
