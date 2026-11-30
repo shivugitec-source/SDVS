@@ -40,6 +40,8 @@ export default function App() {
   const [lang, setLang] = useState<Language>('en');
   const [token, setToken] = useState('');
   const [email, setEmail] = useState('');
+  const [sessionEmail, setSessionEmail] = useState('');
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [otp, setOtp] = useState('');
   const [otpStage, setOtpStage] = useState<'email' | 'phone' | 'authenticated'>('email');
   const [otpRequested, setOtpRequested] = useState(false);
@@ -56,6 +58,17 @@ export default function App() {
   const L = copy[lang];
   const api = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '');
 
+  function expireSession() {
+    if (pdf) URL.revokeObjectURL(pdf);
+    setPdf('');
+    setToken('');
+    setOtp('');
+    setOtpStage('email');
+    setOtpRequested(false);
+    setOtpDelivery(null);
+    setSessionExpired(true);
+  }
+
   async function request(path: string, options: RequestInit = {}, auth = token) {
     const response = await fetch(api + path, {
       ...options,
@@ -69,8 +82,8 @@ export default function App() {
       const body = await response.json().catch(() => ({ detail: response.statusText }));
       const detail = body.detail;
       if (response.status === 401 && auth) {
-        signOut();
-        throw new Error('Your secure session has expired. Sign in again.');
+        expireSession();
+        throw new Error('Your secure session has expired. Sign in again to resume your evaluation.');
       }
       throw new Error(typeof detail === 'string' ? detail : detail?.message || response.statusText || 'Request failed');
     }
@@ -130,17 +143,35 @@ export default function App() {
       setOtp('');
       if (result.kind === 'authenticated') {
         if (result.user.role !== 'EVALUATOR') {
+          if (sessionExpired) signOut();
           setOtpRequested(false);
           setOtpDelivery(null);
           setOtpStage('email');
           setMsg('This account is not authorized for evaluator access. Use the appropriate SDVS portal.');
           return;
         }
+        const normalizedEmail = email.trim().toLowerCase();
+        const canResume = sessionExpired && sessionEmail === normalizedEmail;
+        if (sessionExpired && !canResume) clearEvaluationState();
+        setSessionEmail(normalizedEmail);
+        setSessionExpired(false);
         setToken(result.accessToken);
         setOtpStage('authenticated');
         setOtpRequested(false);
         const scriptsLoaded = await load(result.accessToken);
-        if (scriptsLoaded) setMsg('Both verification channels confirmed. Secure evaluator session started.');
+        if (scriptsLoaded && canResume && active) {
+          try {
+            const pdfResponse = await request('/evaluator/scripts/' + active.script_id + '/pdf', {}, result.accessToken);
+            if (!pdfResponse.headers.get('content-type')?.includes('application/pdf')) throw new Error(L.pdfError);
+            setPdf(URL.createObjectURL(await pdfResponse.blob()));
+            setMsg('Secure session restored. Your unsaved marks and notes are still available.');
+          } catch (error) {
+            clearEvaluationState();
+            setMsg(error instanceof Error ? error.message : 'Unable to restore the previous evaluation.');
+          }
+        } else if (scriptsLoaded) {
+          setMsg('Both verification channels confirmed. Secure evaluator session started.');
+        }
       } else {
         setOtpStage(result.nextChannel);
         setMsg(result.nextChannel === 'phone' ? 'Email verified. Now verify your registered mobile number.' : 'Mobile verified. Verify your email to finish sign-in.');
@@ -224,17 +255,23 @@ export default function App() {
     }
   }
 
-  function signOut() {
+  function clearEvaluationState() {
     if (pdf) URL.revokeObjectURL(pdf);
     setPdf('');
-    setToken('');
-    setEmail('');
     setActive(null);
     setScripts([]);
     setQuestions([]);
     setMarks({});
     setRemarks({});
     setNotes({});
+  }
+
+  function signOut() {
+    clearEvaluationState();
+    setToken('');
+    setEmail('');
+    setSessionEmail('');
+    setSessionExpired(false);
     setOtpStage('email');
     setOtpRequested(false);
     setOtpDelivery(null);
