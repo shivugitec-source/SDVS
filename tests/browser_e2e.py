@@ -347,6 +347,7 @@ def main() -> None:
                 expiry_page.get_by_role("button", name="Open evaluation").click()
                 expiry_page.locator('iframe[title="Anonymous script"]').wait_for()
                 expiry_page.locator('input[type="number"]').fill("8.5")
+                expiry_page.locator("article label textarea").fill("synthetic remark")
                 expiry_page.locator("details summary").click()
                 expiry_page.locator("details textarea").fill("synthetic private note")
 
@@ -377,6 +378,7 @@ def main() -> None:
                 expiry_page.get_by_role("button", name="Verify mobile").click()
                 expiry_page.locator('iframe[title="Anonymous script"]').wait_for()
                 assert expiry_page.locator('input[type="number"]').input_value() == "8.5"
+                assert expiry_page.locator("article label textarea").input_value() == "synthetic remark"
                 expiry_page.locator("details summary").click()
                 assert expiry_page.locator("details textarea").input_value() == "synthetic private note"
                 expiry_page.get_by_text(
@@ -404,6 +406,7 @@ def main() -> None:
                 switch_page.get_by_role("button", name="Verify mobile").click()
                 switch_page.get_by_role("button", name="Open evaluation").click()
                 switch_page.locator('input[type="number"]').fill("8.5")
+                switch_page.locator("article label textarea").fill("account-one remark")
                 switch_page.locator("details summary").click()
                 switch_page.locator("details textarea").fill("account-one private note")
 
@@ -430,6 +433,7 @@ def main() -> None:
                 switch_page.get_by_role("button", name="Open evaluation").click()
                 switch_page.locator('iframe[title="Anonymous script"]').wait_for()
                 assert switch_page.locator('input[type="number"]').input_value() == ""
+                assert switch_page.locator("article label textarea").input_value() == ""
                 switch_page.locator("details summary").click()
                 assert switch_page.locator("details textarea").input_value() == ""
                 switch_page.close()
