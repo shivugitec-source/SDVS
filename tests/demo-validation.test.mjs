@@ -979,4 +979,4 @@ test("evaluator preserves same-account drafts but clears them before a different
   assert.ok(clearBeforeSwitch >= 0 && updateIdentity > clearBeforeSwitch && storeToken > updateIdentity,
     "A different account must clear the previous workspace before its identity or token is stored.");
   assert.match(evaluatorApp, /Your unsaved marks and notes are still available/);
-}});
+});
