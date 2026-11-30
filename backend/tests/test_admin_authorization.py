@@ -164,6 +164,21 @@ class AdminAuthorizationTests(unittest.TestCase):
         self.assertNotIn("flows", bearer)
         self.assertNotIn("tokenUrl", json.dumps(security_schemes))
 
+    def test_password_only_login_returns_gone_without_issuing_a_token(self):
+        response = self.client.post(
+            "/auth/login",
+            json={
+                "username": "evaluator-a@example.test",
+                "password": "not-a-valid-credential",
+            },
+        )
+        self.assertEqual(response.status_code, 410, response.text)
+        self.assertEqual(
+            response.json()["detail"],
+            "Password-only login is disabled. Use email and mobile OTP verification.",
+        )
+        self.assertNotIn("access_token", response.json())
+
     def test_evaluator_cannot_access_master_admin_user_list(self):
         response = self.client.get(
             "/admin/users",
