@@ -68,6 +68,10 @@ export default function App() {
     if (!response.ok) {
       const body = await response.json().catch(() => ({ detail: response.statusText }));
       const detail = body.detail;
+      if (response.status === 401 && auth) {
+        signOut();
+        throw new Error('Your secure session has expired. Sign in again.');
+      }
       throw new Error(typeof detail === 'string' ? detail : detail?.message || response.statusText || 'Request failed');
     }
     return response;
