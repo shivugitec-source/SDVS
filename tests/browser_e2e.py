@@ -310,6 +310,15 @@ def main() -> None:
                     or item["path"] in {"/evaluations"}
                 )
 
+                page.get_by_role("button", name="Sign out").click()
+                login_email = page.locator('input[type="email"]')
+                login_email.wait_for()
+                assert login_email.input_value() == "", "Sign-out must clear the previous evaluator email."
+                assert page.get_by_text(
+                    "Codes sent to ev***@example.test and ******4321. Expires in 5 minutes.",
+                    exact=True,
+                ).count() == 0, "Sign-out must clear prior OTP delivery details."
+
                 # A fully verified non-evaluator account must not enter the evaluator API.
                 next_session_role = "SUPER_ADMIN"
                 calls_before_rejected_role = len(calls)
