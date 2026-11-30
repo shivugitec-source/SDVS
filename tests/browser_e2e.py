@@ -54,6 +54,7 @@ def main() -> None:
         requested_email = ""
         next_session_role = "EVALUATOR"
         script_status = "PENDING"
+        session_expired = False
 
         cors_headers = {
             "Access-Control-Allow-Origin": BASE_URL,
@@ -70,7 +71,7 @@ def main() -> None:
             )
 
         def handle_api(route) -> None:
-            nonlocal requested_email, next_session_role, script_status
+            nonlocal requested_email, next_session_role, script_status, session_expired
             request = route.request
             parsed = urlparse(request.url)
             path = parsed.path
@@ -147,6 +148,9 @@ def main() -> None:
                 return
 
             if method == "GET" and path == "/evaluator/scripts":
+                if session_expired:
+                    json_reply(route, {"detail": "Invalid or expired token."}, 401)
+                    return
                 if request.headers.get("authorization") != f"Bearer {TOKEN}":
                     json_reply(route, {"detail": "Missing evaluator token."}, 401)
                     return
@@ -195,6 +199,9 @@ def main() -> None:
                 return
 
             if method == "POST" and path == "/evaluations":
+                if session_expired:
+                    json_reply(route, {"detail": "Invalid or expired token."}, 401)
+                    return
                 if request.headers.get("authorization") != f"Bearer {TOKEN}":
                     json_reply(route, {"detail": "Missing evaluator token."}, 401)
                     return
@@ -318,6 +325,68 @@ def main() -> None:
                     "Codes sent to ev***@example.test and ******4321. Expires in 5 minutes.",
                     exact=True,
                 ).count() == 0, "Sign-out must clear prior OTP delivery details."
+
+                # Reset the shared synthetic script fixture after the previous submission.
+                script_status = "PENDING"
+
+                # An authenticated API 401 clears the evaluator session and private in-memory state.
+                expiry_page = browser.new_page()
+                expiry_page.set_default_timeout(15000)
+                expiry_page.route(f"{API_URL}/**", handle_api)
+                expiry_page.goto(BASE_URL, wait_until="networkidle")
+                expiry_page.locator('input[type="email"]').fill("evaluator@example.test")
+                expiry_page.get_by_role("button", name="Send verification codes").click()
+                expiry_page.locator('input[inputmode="numeric"]').fill("135790")
+                expiry_page.get_by_role("button", name="Verify email").click()
+                expiry_page.get_by_text(
+                    "Email verified. Now verify your registered mobile number."
+                ).wait_for()
+                expiry_page.locator('input[inputmode="numeric"]').fill("246801")
+                expiry_page.get_by_role("button", name="Verify mobile").click()
+                expiry_page.get_by_role("heading", name="Examination dashboard").wait_for()
+                expiry_page.get_by_role("button", name="Open evaluation").click()
+                expiry_page.locator('iframe[title="Anonymous script"]').wait_for()
+                expiry_page.locator('input[type="number"]').fill("8.5")
+                expiry_page.locator("details summary").click()
+                expiry_page.locator("details textarea").fill("synthetic private note")
+
+                session_expired = True
+                with expiry_page.expect_response(
+                    lambda response: response.url == f"{API_URL}/evaluations"
+                    and response.request.method == "POST"
+                ) as expired_draft_response:
+                    expiry_page.get_by_role("button", name="Save draft").click()
+                assert expired_draft_response.value.status == 401
+                expiry_page.locator('input[type="email"]').wait_for()
+                assert expiry_page.locator('input[type="email"]').input_value() == "evaluator@example.test"
+                expiry_page.get_by_text(
+                    "Your secure session has expired. Sign in again to resume your evaluation."
+                ).wait_for()
+                assert expiry_page.get_by_text("SDVS-SYNTHETIC-001").count() == 0
+                assert expiry_page.get_by_text("synthetic private note").count() == 0
+
+                # Re-authenticate as the same evaluator; the in-memory draft is restored without overwriting it.
+                session_expired = False
+                expiry_page.get_by_role("button", name="Send verification codes").click()
+                expiry_page.locator('input[inputmode="numeric"]').fill("135790")
+                expiry_page.get_by_role("button", name="Verify email").click()
+                expiry_page.get_by_text(
+                    "Email verified. Now verify your registered mobile number."
+                ).wait_for()
+                expiry_page.locator('input[inputmode="numeric"]').fill("246801")
+                expiry_page.get_by_role("button", name="Verify mobile").click()
+                expiry_page.locator('iframe[title="Anonymous script"]').wait_for()
+                assert expiry_page.locator('input[type="number"]').input_value() == "8.5"
+                expiry_page.locator("details summary").click()
+                assert expiry_page.locator("details textarea").input_value() == "synthetic private note"
+                expiry_page.get_by_text(
+                    "Secure session restored. Your unsaved marks and notes are still available."
+                ).wait_for()
+
+                expiry_page.get_by_role("button", name="Sign out").click()
+                expiry_page.locator('input[type="email"]').wait_for()
+                assert expiry_page.locator('input[type="email"]').input_value() == ""
+                expiry_page.close()
 
                 # A fully verified non-evaluator account must not enter the evaluator API.
                 next_session_role = "SUPER_ADMIN"

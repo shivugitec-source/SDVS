@@ -606,11 +606,15 @@ test("evaluator workspace rejects other roles before storing the bearer token", 
 
 test("script-list failures are not overwritten by a successful-login message", () => {
   assert.match(evaluatorApp, /async function load\(auth = token\): Promise<boolean>/);
-  assert.match(evaluatorApp, /const scriptsLoaded = await load\(result\.accessToken\);\s*if \(scriptsLoaded\) setMsg\(/);
+  assert.match(evaluatorApp, /const scriptsLoaded = await load\(result\.accessToken\);/);
+  assert.match(evaluatorApp, /if \(scriptsLoaded && canResume && active\)/);
+  assert.match(evaluatorApp, /else if \(scriptsLoaded\)/);
 });
 
 test("evaluator sign-out revokes the PDF and clears all account-scoped in-memory state", () => {
+  const clearEvaluationState = evaluatorApp.match(/function clearEvaluationState\(\) \{[\s\S]*?\n  \}/)?.[0];
   const signOut = evaluatorApp.match(/function signOut\(\) \{[\s\S]*?\n  \}/)?.[0];
+  assert.ok(clearEvaluationState, "Evaluator workspace cleanup helper is missing.");
   assert.ok(signOut, "Evaluator sign-out handler is missing.");
 
   const calls = [];
@@ -620,6 +624,8 @@ test("evaluator sign-out revokes the PDF and clears all account-scoped in-memory
     setPdf: value => calls.push(["pdf", value]),
     setToken: value => calls.push(["token", value]),
     setEmail: value => calls.push(["email", value]),
+    setSessionEmail: value => calls.push(["sessionEmail", value]),
+    setSessionExpired: value => calls.push(["sessionExpired", value]),
     setActive: value => calls.push(["active", value]),
     setScripts: value => calls.push(["scripts", JSON.stringify(value)]),
     setQuestions: value => calls.push(["questions", JSON.stringify(value)]),
@@ -633,20 +639,22 @@ test("evaluator sign-out revokes the PDF and clears all account-scoped in-memory
     setMsg: value => calls.push(["msg", value])
   };
 
-  vm.runInNewContext(signOut + "\nglobalThis.runSignOut = signOut;", sandbox);
+  vm.runInNewContext(clearEvaluationState + "\n" + signOut + "\nglobalThis.runSignOut = signOut;", sandbox);
   sandbox.runSignOut();
 
   assert.deepEqual(calls, [
     ["revoke", "blob:synthetic-pdf"],
     ["pdf", ""],
-    ["token", ""],
-    ["email", ""],
     ["active", null],
     ["scripts", "[]"],
     ["questions", "[]"],
     ["marks", "{}"],
     ["remarks", "{}"],
     ["notes", "{}"],
+    ["token", ""],
+    ["email", ""],
+    ["sessionEmail", ""],
+    ["sessionExpired", false],
     ["otpStage", "email"],
     ["otpRequested", false],
     ["otpDelivery", null],
@@ -954,4 +962,16 @@ test("GitHub Pages dashboard exposes the current engineering status and staging 
   assert.match(html, /Independent database \+ object recovery/);
   assert.match(html, /static browser prototype/);
   assert.match(html, /must not be used for real candidate data/);
+});
+
+
+test("evaluator preserves an active draft while requiring re-authentication after API 401", () => {
+  assert.match(evaluatorApp, /response\.status === 401 && auth/);
+  assert.match(evaluatorApp, /expireSession\(\);/);
+  assert.match(evaluatorApp, /Your secure session has expired\. Sign in again to resume your evaluation\./);
+  const expireSession = evaluatorApp.match(/function expireSession\(\) \{[\s\S]*?\n  \}/)?.[0];
+  assert.ok(expireSession, "Expired-session handler is missing.");
+  assert.doesNotMatch(expireSession, /setActive|setScripts|setQuestions|setMarks|setRemarks|setNotes/);
+  assert.match(evaluatorApp, /const canResume = sessionExpired && sessionEmail === normalizedEmail/);
+  assert.match(evaluatorApp, /Your unsaved marks and notes are still available/);
 });
