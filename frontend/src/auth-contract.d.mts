@@ -14,4 +14,6 @@ export type OtpVerification =
       user: Record<string, unknown> & { role: string };
     };
 
+export function parseOtpRequest(payload: unknown): OtpRequest;
+
 export function parseOtpVerification(payload: unknown): OtpVerification;
