@@ -15,6 +15,7 @@ const copy = {
     lang: 'ಕನ್ನಡ', email: 'Registered email', send: 'Send verification codes',
     emailOtp: 'Email verification code', phoneOtp: 'Mobile verification code',
     verifyEmail: 'Verify email', verifyPhone: 'Verify mobile', otpHint: 'Enter the six-digit code sent to your registered contact.',
+    deliveryLabel: 'Codes sent to', and: 'and', expires: 'Expires in', minutes: 'minutes',
     signOut: 'Sign out', noScripts: 'No scripts assigned to this account.', secure: 'Secure session',
     scriptsCount: 'Assigned scripts', completed: 'Submitted', pdfError: 'Unable to load the answer-script PDF.',
     allQuestions: 'Every question must be marked before submission.'
@@ -27,7 +28,8 @@ const copy = {
     submit: 'ಪರಿಶೀಲಿಸಿ ಮತ್ತು ಸಲ್ಲಿಸಿ', warning: 'ಅಭ್ಯರ್ಥಿಯ ಗುರುತು ಮರೆಮಾಡಲಾಗಿದೆ.', lang: 'English',
     email: 'ನೋಂದಾಯಿತ ಇಮೇಲ್', send: 'ಪರಿಶೀಲನಾ ಕೋಡ್ ಕಳುಹಿಸಿ', emailOtp: 'ಇಮೇಲ್ ಪರಿಶೀಲನಾ ಕೋಡ್',
     phoneOtp: 'ಮೊಬೈಲ್ ಪರಿಶೀಲನಾ ಕೋಡ್', verifyEmail: 'ಇಮೇಲ್ ಪರಿಶೀಲಿಸಿ', verifyPhone: 'ಮೊಬೈಲ್ ಪರಿಶೀಲಿಸಿ',
-    otpHint: 'ನೋಂದಾಯಿತ ಸಂಪರ್ಕಕ್ಕೆ ಬಂದ ಆರು ಅಂಕಿಯ ಕೋಡ್ ನಮೂದಿಸಿ.', signOut: 'ನಿರ್ಗಮಿಸಿ',
+    otpHint: 'ನೋಂದಾಯಿತ ಸಂಪರ್ಕಕ್ಕೆ ಬಂದ ಆರು ಅಂಕಿಯ ಕೋಡ್ ನಮೂದಿಸಿ.',
+    deliveryLabel: 'ಕೋಡ್ ಕಳುಹಿಸಿದ ಸಂಪರ್ಕಗಳು', and: 'ಮತ್ತು', expires: 'ಅವಧಿ ಮುಗಿಯುವುದು', minutes: 'ನಿಮಿಷಗಳಲ್ಲಿ', signOut: 'ನಿರ್ಗಮಿಸಿ',
     noScripts: 'ಈ ಖಾತೆಗೆ ಯಾವುದೇ ಪತ್ರಿಕೆಗಳನ್ನು ನಿಯೋಜಿಸಲಾಗಿಲ್ಲ.', secure: 'ಸುರಕ್ಷಿತ ಸೆಷನ್',
     scriptsCount: 'ನಿಯೋಜಿತ ಪತ್ರಿಕೆಗಳು', completed: 'ಸಲ್ಲಿಸಲಾಗಿದೆ', pdfError: 'ಉತ್ತರ ಪತ್ರಿಕೆಯ PDF ತೆರೆಯಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.',
     allQuestions: 'ಸಲ್ಲಿಸುವ ಮೊದಲು ಪ್ರತಿಯೊಂದು ಪ್ರಶ್ನೆಗೆ ಅಂಕಗಳನ್ನು ನಮೂದಿಸಿ.'
@@ -41,6 +43,7 @@ export default function App() {
   const [otp, setOtp] = useState('');
   const [otpStage, setOtpStage] = useState<'email' | 'phone' | 'authenticated'>('email');
   const [otpRequested, setOtpRequested] = useState(false);
+  const [otpDelivery, setOtpDelivery] = useState<{ email: string; phone: string; expiresInMinutes: number } | null>(null);
   const [msg, setMsg] = useState('');
   const [scripts, setScripts] = useState<Script[]>([]);
   const [active, setActive] = useState<Script | null>(null);
@@ -90,6 +93,11 @@ export default function App() {
         method: 'POST', body: JSON.stringify({ email: email.trim().toLowerCase() })
       }, '');
       const result = parseOtpRequest(await response.json());
+      setOtpDelivery({
+        email: result.emailMasked,
+        phone: result.phoneMasked,
+        expiresInMinutes: result.expiresInMinutes
+      });
       setOtpRequested(true);
       setOtpStage('email');
       setOtp('');
@@ -119,6 +127,7 @@ export default function App() {
       if (result.kind === 'authenticated') {
         if (result.user.role !== 'EVALUATOR') {
           setOtpRequested(false);
+          setOtpDelivery(null);
           setOtpStage('email');
           setMsg('This account is not authorized for evaluator access. Use the appropriate SDVS portal.');
           return;
@@ -219,6 +228,7 @@ export default function App() {
     setScripts([]);
     setOtpStage('email');
     setOtpRequested(false);
+    setOtpDelivery(null);
     setOtp('');
     setMsg('');
   }
@@ -227,9 +237,9 @@ export default function App() {
   if (!token) return <main className="login"><form className="loginCard" onSubmit={otpRequested ? verifyCode : sendCodes}>
     <div className="logo">SD</div><h1>SHIVASHIRWAD</h1><p>Digital Valuation System</p>
     <label>{L.email}<input type="email" value={email} onChange={event => setEmail(event.target.value)} required disabled={otpRequested} autoComplete="email" /></label>
-    {otpRequested && <><p>{L.otpHint}</p><label>{otpStage === 'email' ? L.emailOtp : L.phoneOtp}<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={otp} onChange={event => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))} required /></label></>}
+    {otpRequested && <><p>{L.otpHint}</p>{otpDelivery && <p className="deliveryHint" role="status">{L.deliveryLabel}: {otpDelivery.email} {L.and} {otpDelivery.phone}. {L.expires} {otpDelivery.expiresInMinutes} {L.minutes}.</p>}<label>{otpStage === 'email' ? L.emailOtp : L.phoneOtp}<input inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" value={otp} onChange={event => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))} required /></label></>}
     <button className="primary full" disabled={busy}>{busy ? 'Please wait…' : otpRequested ? (otpStage === 'email' ? L.verifyEmail : L.verifyPhone) : L.send}</button>
-    {otpRequested && <button type="button" className="link" onClick={() => { setOtpRequested(false); setOtp(''); setMsg(''); }}>Change email / request new codes</button>}
+    {otpRequested && <button type="button" className="link" onClick={() => { setOtpRequested(false); setOtpDelivery(null); setOtp(''); setMsg(''); }}>Change email / request new codes</button>}
     <button type="button" className="link" onClick={() => setLang(lang === 'en' ? 'kn' : 'en')}>{L.lang}</button>
     {msg && <p className="error">{msg}</p>}
   </form></main>;
