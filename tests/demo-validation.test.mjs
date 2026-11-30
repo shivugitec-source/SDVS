@@ -965,13 +965,18 @@ test("GitHub Pages dashboard exposes the current engineering status and staging 
 });
 
 
-test("evaluator preserves an active draft while requiring re-authentication after API 401", () => {
-  assert.match(evaluatorApp, /response\.status === 401 && auth/);
-  assert.match(evaluatorApp, /expireSession\(\);/);
-  assert.match(evaluatorApp, /Your secure session has expired\. Sign in again to resume your evaluation\./);
-  const expireSession = evaluatorApp.match(/function expireSession\(\) \{[\s\S]*?\n  \}/)?.[0];
+test("evaluator preserves same-account drafts but clears them before a different account signs in", () => {
+  assert.match(evaluatorApp, /response\\.status === 401 && auth/);
+  assert.match(evaluatorApp, /expireSession\\(\\);/);
+  assert.match(evaluatorApp, /Your secure session has expired\\. Sign in again to resume your evaluation\\./);
+  const expireSession = evaluatorApp.match(/function expireSession\\(\\) \\{[\\s\\S]*?\\n  \\}/)?.[0];
   assert.ok(expireSession, "Expired-session handler is missing.");
   assert.doesNotMatch(expireSession, /setActive|setScripts|setQuestions|setMarks|setRemarks|setNotes/);
   assert.match(evaluatorApp, /const canResume = sessionExpired && sessionEmail === normalizedEmail/);
+  const clearBeforeSwitch = evaluatorApp.indexOf("if (sessionExpired && !canResume) clearEvaluationState();");
+  const updateIdentity = evaluatorApp.indexOf("setSessionEmail(normalizedEmail);", clearBeforeSwitch);
+  const storeToken = evaluatorApp.indexOf("setToken(result.accessToken);", updateIdentity);
+  assert.ok(clearBeforeSwitch >= 0 && updateIdentity > clearBeforeSwitch && storeToken > updateIdentity,
+    "A different account must clear the previous workspace before its identity or token is stored.");
   assert.match(evaluatorApp, /Your unsaved marks and notes are still available/);
-});
+});;
