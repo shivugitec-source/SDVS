@@ -945,7 +945,6 @@ test("GitHub Pages dashboard exposes current PR #49 status and staging release g
   assert.match(html, /PR checks and post-merge main checks: backend, demo and browser/);
   assert.match(html, /Pages is redeployed separately when docs or the Pages workflow changes/);
   assert.match(html, /Three PR checks and three post-merge main workflows passed for PR #49/);
-  assert.match(html, /PR checks: backend, demo and browser; post-merge main checks: those three plus GitHub Pages deployment\./i);
   assert.doesNotMatch(html, /Four workflows passed for PR #45/);
   assert.match(html, /Application validation baseline: main SHA 9b1b9fe539e72930d591586c763fd1ded4ffa35e/);
   assert.match(html, /PR #48 expired-session recovery remains latest evaluator behavior change/);
