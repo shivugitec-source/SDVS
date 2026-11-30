@@ -99,7 +99,15 @@ def main() -> None:
                 if requested_email != "evaluator@example.test":
                     json_reply(route, {"detail": "Unknown synthetic account."}, 404)
                     return
-                json_reply(route, {"message": "Synthetic verification codes sent."})
+                json_reply(
+                    route,
+                    {
+                        "message": "Synthetic verification codes sent.",
+                        "email_masked": "ev***@example.test",
+                        "phone_masked": "******4321",
+                        "expires_in_minutes": 5,
+                    },
+                )
                 return
 
             if method == "POST" and path == "/auth/verify-otp":

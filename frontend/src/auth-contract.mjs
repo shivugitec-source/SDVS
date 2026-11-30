@@ -1,3 +1,30 @@
+export function parseOtpRequest(payload) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error("The server returned an invalid OTP request response.");
+  }
+
+  const result = payload;
+  if (
+    typeof result.message !== "string" ||
+    result.message.trim() === "" ||
+    typeof result.email_masked !== "string" ||
+    result.email_masked.trim() === "" ||
+    typeof result.phone_masked !== "string" ||
+    result.phone_masked.trim() === "" ||
+    !Number.isInteger(result.expires_in_minutes) ||
+    result.expires_in_minutes <= 0
+  ) {
+    throw new Error("The server returned an incomplete OTP request response.");
+  }
+
+  return {
+    message: result.message,
+    emailMasked: result.email_masked,
+    phoneMasked: result.phone_masked,
+    expiresInMinutes: result.expires_in_minutes
+  };
+}
+
 export function parseOtpVerification(payload) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     throw new Error("The server returned an invalid OTP verification response.");
