@@ -97,7 +97,7 @@ def main() -> None:
             if method == "POST" and path == "/auth/request-otp":
                 requested_email = body.get("email", "")
                 verified_channels.clear()
-                if requested_email != "evaluator@example.test":
+                if requested_email not in {"evaluator@example.test", "other-evaluator@example.test"}:
                     json_reply(route, {"detail": "Unknown synthetic account."}, 404)
                     return
                 json_reply(
@@ -387,6 +387,52 @@ def main() -> None:
                 expiry_page.locator('input[type="email"]').wait_for()
                 assert expiry_page.locator('input[type="email"]').input_value() == ""
                 expiry_page.close()
+
+                # A different verified evaluator must not inherit the previous account's in-memory draft.
+                switch_page = browser.new_page()
+                switch_page.set_default_timeout(15000)
+                switch_page.route(f"{API_URL}/**", handle_api)
+                switch_page.goto(BASE_URL, wait_until="networkidle")
+                switch_page.locator('input[type="email"]').fill("evaluator@example.test")
+                switch_page.get_by_role("button", name="Send verification codes").click()
+                switch_page.locator('input[inputmode="numeric"]').fill("135790")
+                switch_page.get_by_role("button", name="Verify email").click()
+                switch_page.get_by_text(
+                    "Email verified. Now verify your registered mobile number."
+                ).wait_for()
+                switch_page.locator('input[inputmode="numeric"]').fill("246801")
+                switch_page.get_by_role("button", name="Verify mobile").click()
+                switch_page.get_by_role("button", name="Open evaluation").click()
+                switch_page.locator('input[type="number"]').fill("8.5")
+                switch_page.locator("details summary").click()
+                switch_page.locator("details textarea").fill("account-one private note")
+
+                session_expired = True
+                with switch_page.expect_response(
+                    lambda response: response.url == f"{API_URL}/evaluations"
+                    and response.request.method == "POST"
+                ) as switched_expired_response:
+                    switch_page.get_by_role("button", name="Save draft").click()
+                assert switched_expired_response.value.status == 401
+                switch_page.locator('input[type="email"]').wait_for()
+
+                session_expired = False
+                switch_page.locator('input[type="email"]').fill("other-evaluator@example.test")
+                switch_page.get_by_role("button", name="Send verification codes").click()
+                switch_page.locator('input[inputmode="numeric"]').fill("135790")
+                switch_page.get_by_role("button", name="Verify email").click()
+                switch_page.get_by_text(
+                    "Email verified. Now verify your registered mobile number."
+                ).wait_for()
+                switch_page.locator('input[inputmode="numeric"]').fill("246801")
+                switch_page.get_by_role("button", name="Verify mobile").click()
+                switch_page.get_by_role("heading", name="Examination dashboard").wait_for()
+                switch_page.get_by_role("button", name="Open evaluation").click()
+                switch_page.locator('iframe[title="Anonymous script"]').wait_for()
+                assert switch_page.locator('input[type="number"]').input_value() == ""
+                switch_page.locator("details summary").click()
+                assert switch_page.locator("details textarea").input_value() == ""
+                switch_page.close()
 
                 # A fully verified non-evaluator account must not enter the evaluator API.
                 next_session_role = "SUPER_ADMIN"
