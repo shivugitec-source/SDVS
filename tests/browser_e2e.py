@@ -250,6 +250,10 @@ def main() -> None:
 
                 page.locator('input[type="email"]').fill("Evaluator@Example.Test")
                 page.get_by_role("button", name="Send verification codes").click()
+                page.get_by_text(
+                    "Codes sent to ev***@example.test and ******4321. Expires in 5 minutes.",
+                    exact=True,
+                ).wait_for()
                 page.locator('input[inputmode="numeric"]').fill("135790")
                 page.get_by_role("button", name="Verify email").click()
                 page.get_by_text(

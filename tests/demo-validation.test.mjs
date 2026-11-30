@@ -486,6 +486,14 @@ test("React evaluator uses the backend's two-channel OTP authentication contract
   assert.doesNotMatch(evaluatorApp, /setPassword|setUsername/);
 });
 
+test("evaluator displays masked OTP delivery destinations and expiry", () => {
+  assert.match(evaluatorApp, /setOtpDelivery\(\{\s*email: result\.emailMasked,\s*phone: result\.phoneMasked,\s*expiresInMinutes: result\.expiresInMinutes\s*\}\)/);
+  assert.match(evaluatorApp, /otpDelivery\.email/);
+  assert.match(evaluatorApp, /otpDelivery\.phone/);
+  assert.match(evaluatorApp, /otpDelivery\.expiresInMinutes/);
+  assert.match(evaluatorApp, /role="status"/);
+});
+
 test("evaluator dashboard only reads evaluator-authorized script routes", () => {
   assert.match(evaluatorApp, /request\(['"]\/evaluator\/scripts['"]/);
   assert.doesNotMatch(evaluatorApp, /request\(['"]\/admin\/dashboard['"]/);
