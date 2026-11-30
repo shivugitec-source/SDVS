@@ -937,7 +937,7 @@ test("GitHub Pages dashboard exposes the current engineering status and staging 
   assert.match(html, /Controlled staging and recovery runbook/);
   assert.match(html, /masked email\/mobile destinations and OTP expiry/i);
   assert.match(html, /b86552e43613 · Clear evaluator session data on sign out/);
-  assert.match(html, /b86552e43613786b9021a08a03cbcda949815fe1/);
+  assert.match(html, /31edfaa47f5f8490dcea8840881e658d18f2c1ee/);
   assert.match(html, /https:\/\/github\.com\/shivugitec-source\/SDVS\/pull\/44/);
   assert.match(html, /https:\/\/github\.com\/shivugitec-source\/SDVS\/pull\/45/);
   assert.match(html, /https:\/\/github\.com\/shivugitec-source\/SDVS\/pull\/42/);
