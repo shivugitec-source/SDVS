@@ -10,6 +10,13 @@ from .models import User
 password_hash=PasswordHash.recommended()
 bearer_scheme=HTTPBearer(auto_error=False)
 def hash_password(password:str)->str:return password_hash.hash(password)
+
+def mask_email_address(email: str) -> str:
+    """Mask an email without accidentally exposing its @ in a short local part."""
+    local, separator, domain = email.rpartition("@")
+    if not separator or not local or not domain:
+        return "***"
+    return f"{local[:2]}***@{domain}"
 def verify_password(password:str,hashed:str)->bool:return password_hash.verify(password,hashed)
 def create_token(user:User):
  exp=datetime.now(timezone.utc)+timedelta(minutes=settings.access_token_minutes)
