@@ -935,33 +935,41 @@ test("recovery rehearsal restores PostgreSQL and private PDF objects across inde
 });
 
 
-test("GitHub Pages dashboard exposes the current engineering status and staging release gates", () => {
+test("GitHub Pages dashboard exposes current PR #49 status and staging release gates", () => {
   assert.match(html, /data-view="project"/);
   assert.match(html, /id="projectView"/);
   assert.match(html, /\['dashboard','scripts','valuation','reports','project'\]/);
-  assert.match(html, /PR #45 checks/);
+  assert.match(html, /PR #49 checks/);
   assert.match(html, /Backend, demo and browser PR workflows passed/);
-  assert.match(html, /Three PR checks and four post-merge workflows passed for PR #45/);
-  assert.match(html, /PR checks: backend, demo and browser; post-merge main checks: those three plus GitHub Pages deployment\./i);
+  assert.match(html, /PR #49 adds regression coverage for clearing the previous evaluator workspace when a different account signs in/);
+  assert.match(html, /PR checks and post-merge main checks: backend, demo and browser/);
+  assert.match(html, /Pages is redeployed separately when docs or the Pages workflow changes/);
+  assert.match(html, /Three PR checks and three post-merge main workflows passed for PR #49/);
   assert.doesNotMatch(html, /Four workflows passed for PR #45/);
-  assert.match(html, /Passed on main SHA 4d3168fa/);
-  assert.match(html, /PR #44 sign-out cleanup remains the latest evaluator product change/);
+  assert.match(html, /Application validation baseline: main SHA 9b1b9fe539e72930d591586c763fd1ded4ffa35e/);
+  assert.match(html, /PR #48 expired-session recovery remains latest evaluator behavior change/);
   assert.match(html, /Main before this dashboard update/);
   assert.match(html, /Controlled staging and recovery runbook/);
   assert.match(html, /masked email\/mobile destinations and OTP expiry/i);
-  assert.match(html, /b86552e43613 · Clear evaluator session data on sign out/);
-  assert.match(html, /31edfaa47f5f8490dcea8840881e658d18f2c1ee/);
-  assert.match(html, /31edfaa47f5f8490dcea8840881e658d18f2c1ee ↗/);
+  assert.match(html, /76873661d8fc · Expired-session recovery and draft preservation/);
+  assert.match(html, /9b1b9fe539e72930d591586c763fd1ded4ffa35e/);
+  assert.match(html, /9b1b9fe539e72930d591586c763fd1ded4ffa35e ↗/);
   assert.match(html, /Evaluator sign-out session cleanup/);
+  assert.match(html, /Expired-session recovery and draft preservation/);
+  assert.match(html, /Account-switch regression coverage/);
+  assert.match(html, /Latest regression coverage/);
+  assert.match(html, /Local browser storage only/);
   assert.match(html, /https:\/\/github\.com\/shivugitec-source\/SDVS\/pull\/44/);
-  assert.match(html, /https:\/\/github\.com\/shivugitec-source\/SDVS\/pull\/45/);
+  assert.match(html, /https:\/\/github\.com\/shivugitec-source\/SDVS\/pull\/49/);
   assert.match(html, /https:\/\/github\.com\/shivugitec-source\/SDVS\/pull\/42/);
+  assert.match(html, /https:\/\/github\.com\/shivugitec-source\/SDVS\/pull\/48/);
   assert.match(html, /https:\/\/github\.com\/shivugitec-source\/SDVS\/issues\/40/);
   assert.match(html, /No hosted API or institutional DB verified/);
   assert.match(html, /Live email \+ SMS OTP delivery/);
   assert.match(html, /Independent database \+ object recovery/);
   assert.match(html, /static browser prototype/);
   assert.match(html, /must not be used for real candidate data/);
+  assert.doesNotMatch(html, /PR #45|4d3168fa|b86552e43613|31edfaa47f5f8490dcea8840881e658d18f2c1ee/);
 });
 
 
