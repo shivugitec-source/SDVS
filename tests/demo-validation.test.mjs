@@ -16,6 +16,7 @@ const tenantIntegrityReport = await readFile(new URL("../backend/scripts/report_
 const tenantMigrationVerification = await readFile(new URL("../backend/scripts/verify_tenant_integrity_migration.py", import.meta.url), "utf8");
 const migrationVerification = await readFile(new URL("../backend/scripts/verify_migrations.py", import.meta.url), "utf8");
 const schemaGuard = await readFile(new URL("../backend/app/schema.py", import.meta.url), "utf8");
+const stagingRunbook = await readFile(new URL("../operations/STAGING_RUNBOOK.md", import.meta.url), "utf8");
 const validator = html.match(/function hasInvalidMarks\(list\)\s*\{[^\n]*\}/);
 assert.ok(validator, "Question mark validation helper is missing.");
 
@@ -923,6 +924,7 @@ test("recovery rehearsal restores PostgreSQL and private PDF objects across inde
   );
 
   assert.ok(recoveryScript.includes('"127.0.0.1::5432"'));
+  assert.ok(recoveryScript.includes('"pg_isready", "-h", "127.0.0.1", "-p", "5432"'));
   assert.match(recoveryScript, /pg_control_system\(\)/);
   assert.match(recoveryScript, /independent_postgresql_cluster/);
   assert.match(recoveryScript, /R2_RESTORE_ENDPOINT_URL/);
@@ -987,4 +989,13 @@ test("evaluator preserves same-account drafts but clears them before a different
   assert.ok(clearBeforeSwitch >= 0 && updateIdentity > clearBeforeSwitch && storeToken > updateIdentity,
     "A different account must clear the previous workspace before its identity or token is stored.");
   assert.match(evaluatorApp, /Your unsaved marks and notes are still available/);
+});
+
+test("staging runbook defines repository-root and backend-relative command paths", () => {
+  assert.match(stagingRunbook, /commands in this section are written relative to the repository's `backend\/` directory/i);
+  assert.match(stagingRunbook, /cd backend/);
+  assert.match(stagingRunbook, /alembic -c backend\/alembic\.ini/);
+  assert.match(stagingRunbook, /python backend\/scripts\//);
+  assert.match(stagingRunbook, /backend\/sql\/provision_roles\.sql/);
+  assert.match(stagingRunbook, /from `backend\/`, use `sql\/provision_roles\.sql`/);
 });

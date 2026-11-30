@@ -463,9 +463,13 @@ def _start_independent_postgres(postgres_password: str) -> tuple[str, int]:
 
         for _ in range(60):
             try:
+                # Probe TCP, not the temporary socket-only server used during
+                # postgres image initialization; that server shuts down before
+                # the final listener starts accepting connections.
                 _docker_exec(
                     container_id, postgres_password,
-                    "pg_isready", "-U", "postgres", "-d", "postgres",
+                    "pg_isready", "-h", "127.0.0.1", "-p", "5432",
+                    "-U", "postgres", "-d", "postgres",
                 )
                 break
             except RuntimeError:
