@@ -347,6 +347,7 @@ def main() -> None:
                 expiry_page.get_by_role("button", name="Open evaluation").click()
                 expiry_page.locator('iframe[title="Anonymous script"]').wait_for()
                 expiry_page.locator('input[type="number"]').fill("8.5")
+                expiry_page.locator("details summary").click()
                 expiry_page.locator("details textarea").fill("synthetic private note")
 
                 session_expired = True
@@ -376,6 +377,7 @@ def main() -> None:
                 expiry_page.get_by_role("button", name="Verify mobile").click()
                 expiry_page.locator('iframe[title="Anonymous script"]').wait_for()
                 assert expiry_page.locator('input[type="number"]').input_value() == "8.5"
+                expiry_page.locator("details summary").click()
                 assert expiry_page.locator("details textarea").input_value() == "synthetic private note"
                 expiry_page.get_by_text(
                     "Secure session restored. Your unsaved marks and notes are still available."
