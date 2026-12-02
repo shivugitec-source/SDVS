@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 import { parseOtpRequest, parseOtpVerification } from "../frontend/src/auth-contract.mjs";
@@ -998,4 +998,21 @@ test("staging runbook defines repository-root and backend-relative command paths
   assert.match(stagingRunbook, /python backend\/scripts\//);
   assert.match(stagingRunbook, /backend\/sql\/provision_roles\.sql/);
   assert.match(stagingRunbook, /from `backend\/`, use `sql\/provision_roles\.sql`/);
+});
+
+test("staging runbook command targets exist in the repository", async () => {
+  const targets = [
+    ["backend/sql/provision_roles.sql", "../backend/sql/provision_roles.sql"],
+    ["python scripts/verify_runtime_privileges.py", "../backend/scripts/verify_runtime_privileges.py"],
+    ["python scripts/check_schema_parity.py", "../backend/scripts/check_schema_parity.py"],
+    ["python scripts/report_tenant_integrity.py", "../backend/scripts/report_tenant_integrity.py"],
+  ];
+
+  for (const [command, path] of targets) {
+    assert.ok(stagingRunbook.includes(command), `Runbook command is missing: ${command}`);
+    await access(new URL(path, import.meta.url));
+  }
+
+  await access(new URL("../backend/alembic.ini", import.meta.url));
+  await access(new URL("../README.md", import.meta.url));
 });
